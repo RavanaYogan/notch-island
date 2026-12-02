@@ -29,22 +29,35 @@ or Wayland.
 
 ## Install
 
+### Download
+
 ```sh
-git clone https://github.com/RavanaYogan/notch-island.git \
-    ~/.local/share/gnome-shell/extensions/notch-island@yogan.local
+wget https://github.com/RavanaYogan/notch-island/releases/latest/download/notch-island@ravanayogan.github.io.shell-extension.zip
+gnome-extensions install --force notch-island@ravanayogan.github.io.shell-extension.zip
 ```
+
+You can also download the zip by hand from the
+[Releases page](https://github.com/RavanaYogan/notch-island/releases).
 
 Restart GNOME Shell (X11: Alt+F2, type `r`, Enter; Wayland: log out and back in), then enable it:
 
 ```sh
-gnome-extensions enable notch-island@yogan.local
+gnome-extensions enable notch-island@ravanayogan.github.io
 ```
+
+### From source
+
+```sh
+git clone https://github.com/RavanaYogan/notch-island.git \
+    ~/.local/share/gnome-shell/extensions/notch-island@ravanayogan.github.io
+```
+
+Then restart GNOME Shell and enable it as above.
 
 ## Uninstall
 
 ```sh
-gnome-extensions disable notch-island@yogan.local
-rm -rf ~/.local/share/gnome-shell/extensions/notch-island@yogan.local
+gnome-extensions uninstall notch-island@ravanayogan.github.io
 ```
 
 ## License

@@ -23,8 +23,10 @@ Done by Malan Amirtha Yogan
   Text, Links and Images tabs. Click an item to copy it again, pin it to keep it, or delete it;
   Clear removes everything that is not pinned. History stays in memory only and is gone after
   logout, and copies that password managers mark as secret are never saved.
-- **AI panel (optional)**: lists AI agent sessions and usage when a local tool writes
-  `$XDG_RUNTIME_DIR/telegram-approve-status.json`. Without it the panel shows "No AI sessions".
+- **AI panel (optional)**: appears only on machines that run a supported AI coding agent. Sessions
+  show when a local tool writes `$XDG_RUNTIME_DIR/telegram-approve-status.json`, and usage shows
+  when that file or the agent's command-line tool is present. Everyone else gets the notch without
+  it, and nothing extra runs in the background.
 
 ## Requirements
 

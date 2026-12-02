@@ -14,7 +14,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ClipboardHistory} from './clipboard.js';
 import {ControlCentre} from './controlCentre.js';
 import {NotificationFeed} from './notifications.js';
-import {ClaudeStatus, SystemStats, fetchCliUsage} from './sources.js';
+import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
 
 const COMPACT_WIDTH = 190;
 const ALERT_WIDTH = 420;
@@ -139,6 +139,8 @@ const NotchIsland = GObject.registerClass({
         this._usage = null;
         this._isFetchingUsage = false;
         this._usageCancellable = new Gio.Cancellable();
+        this._hasStatusFile = false;
+        this._cliPath = findCliPath();
 
         this._buildCompact();
         this._buildAlert();
@@ -344,12 +346,15 @@ const NotchIsland = GObject.registerClass({
         this._calendar = new Calendar.Calendar();
         this._calendar.setEventSource(new Calendar.EmptyEventSource());
         const side = new St.BoxLayout({style_class: 'notch-side', vertical: true, x_expand: true});
-        side.add_child(new St.Label({style_class: 'notch-section-title', text: 'AI SESSIONS'}));
+        this._sessionsTitle = new St.Label({style_class: 'notch-section-title', text: 'AI SESSIONS'});
+        side.add_child(this._sessionsTitle);
         this._sessionsBox = new St.BoxLayout({style_class: 'notch-sessions', vertical: true});
         side.add_child(this._sessionsBox);
-        side.add_child(new St.Label({style_class: 'notch-section-title', text: 'AI USAGE'}));
+        this._usageTitle = new St.Label({style_class: 'notch-section-title', text: 'AI USAGE'});
+        side.add_child(this._usageTitle);
         this._usageBox = new St.BoxLayout({style_class: 'notch-usage', vertical: true});
         side.add_child(this._usageBox);
+        this._syncAiSections();
         side.add_child(new St.Label({style_class: 'notch-section-title', text: 'SYSTEM'}));
         this._cpuBar = this._buildBarRow(side, 'CPU');
         this._memoryBar = this._buildBarRow(side, 'RAM');
@@ -447,13 +452,27 @@ const NotchIsland = GObject.registerClass({
             this._resize();
     }
 
+    setStatusAvailable(isAvailable) {
+        this._hasStatusFile = isAvailable;
+        this._syncAiSections();
+    }
+
+    // Machines without the AI agent tools never see these sections, and nothing is spawned for them.
+    _syncAiSections() {
+        const showsUsage = this._hasStatusFile || this._cliPath !== null;
+        this._sessionsTitle.visible = this._hasStatusFile;
+        this._sessionsBox.visible = this._hasStatusFile;
+        this._usageTitle.visible = showsUsage;
+        this._usageBox.visible = showsUsage;
+    }
+
     _refreshUsageIfStale() {
         const ageSeconds = Date.now() / 1000 - (this._usage?.updated_at ?? 0);
-        if (this._isFetchingUsage || ageSeconds < USAGE_MAX_AGE_SECONDS)
+        if (!this._cliPath || this._isFetchingUsage || ageSeconds < USAGE_MAX_AGE_SECONDS)
             return;
         this._isFetchingUsage = true;
         this.setUsage(this._usage);
-        fetchCliUsage(this._usageCancellable).then(usage => {
+        fetchCliUsage(this._cliPath, this._usageCancellable).then(usage => {
             if (this._usageCancellable.is_cancelled())
                 return;
             this._isFetchingUsage = false;
@@ -547,6 +566,8 @@ const NotchIsland = GObject.registerClass({
             this.add_style_class_name('notch-open');
         if (mode === 'expanded') {
             this._calendar.setDate(new Date());
+            this._cliPath = findCliPath();
+            this._syncAiSections();
             this._refreshUsageIfStale();
             this.emit('expanded');
             this._updateStats();
@@ -674,7 +695,8 @@ export default class NotchIslandExtension extends Extension {
         this._lastStatusById = null;
     }
 
-    _onStatusChanged({sessions, usage}) {
+    _onStatusChanged({available, sessions, usage}) {
+        this._notch.setStatusAvailable(available);
         this._notch.offerUsage(usage);
         for (const session of sessions) {
             const previousState = stateOf(this._lastStatusById.get(session.id));

@@ -8,8 +8,10 @@ import St from 'gi://St';
 import * as Calendar from 'resource:///org/gnome/shell/ui/calendar.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {ControlCentre} from './controlCentre.js';
 import {NotificationFeed} from './notifications.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage} from './sources.js';
 
@@ -334,6 +336,7 @@ const NotchIsland = GObject.registerClass({
         header.add_child(this._bigTime);
         header.add_child(this._dateLabel);
         header.add_child(notificationsButton);
+        this._header = header;
 
         const body = new St.BoxLayout({style_class: 'notch-body'});
         this._calendar = new Calendar.Calendar();
@@ -375,6 +378,20 @@ const NotchIsland = GObject.registerClass({
         this._expandedBox.add_child(notificationsHeader);
         this._expandedBox.add_child(this._notificationsBox);
         this.add_child(this._expandedBox);
+    }
+
+    // The control centre icon ends the header row, so its right-anchored popup lines up with the notch edge.
+    setControlCentre(controlCentre) {
+        controlCentre.add_style_class_name('notch-cc-button');
+        controlCentre.container.y_align = Clutter.ActorAlign.CENTER;
+        this._header.add_child(controlCentre.container);
+        this._controlCentreMenu = controlCentre.menu;
+        this._menuManager = new PopupMenu.PopupMenuManager(controlCentre);
+        this._menuManager.addMenu(controlCentre.menu);
+        controlCentre.menu.connectObject('open-state-changed', (_menu, isOpen) => {
+            if (!isOpen)
+                this._onHoverChanged();
+        }, this);
     }
 
     _buildBarRow(parent, name) {
@@ -559,7 +576,7 @@ const NotchIsland = GObject.registerClass({
         const delay = this.hover ? EXPAND_DELAY_MS : COLLAPSE_DELAY_MS;
         this._hoverTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
             this._hoverTimeoutId = 0;
-            if (this.hover)
+            if (this.hover || this._controlCentreMenu?.isOpen)
                 this._setMode('expanded');
             else
                 this._setMode(this._hasAlert ? 'alert' : 'compact');
@@ -621,9 +638,14 @@ export default class NotchIslandExtension extends Extension {
             if (!isOpen)
                 Main.messageTray.bannerBlocked = true;
         }, this);
+
+        this._controlCentre = new ControlCentre(`${this.path}/icons/control-centre-symbolic.svg`);
+        this._notch.setControlCentre(this._controlCentre);
     }
 
     disable() {
+        this._controlCentre.destroy();
+        this._controlCentre = null;
         this._dateMenu.menu.disconnectObject(this);
         Main.messageTray.bannerBlocked = false;
         for (const timeoutId of this._transientTimeoutIds)

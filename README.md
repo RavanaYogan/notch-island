@@ -2,4 +2,47 @@
 
 Minimal notch made for Linux.
 
+A black MacBook-style notch that sits at the top centre of your screen. It stays small and out of
+the way, and grows into a full panel when you hover over it or when something needs your attention.
+
 Done by Malan Amirtha Yogan
+
+## Features
+
+- **Compact pill**: shows the time, a status dot and an unread-notification badge.
+- **Hover panel**: big clock, date, month calendar, CPU, RAM and network speed, plus the latest
+  notifications (click to open the app, x to dismiss, Clear for all).
+- **Island alerts**: the notch pops open by itself for every new desktop notification, with the app
+  icon, title, text and sound. Do Not Disturb and per-app notification settings are respected.
+- **AI panel (optional)**: lists AI agent sessions and usage when a local tool writes
+  `$XDG_RUNTIME_DIR/telegram-approve-status.json`. Without it the panel shows "No AI sessions".
+
+## Requirements
+
+Any Linux distribution running **GNOME Shell 46** (for example Ubuntu 24.04 or Fedora 40), on X11
+or Wayland.
+
+## Install
+
+```sh
+git clone https://github.com/RavanaYogan/notch-island.git \
+    ~/.local/share/gnome-shell/extensions/notch-island@yogan.local
+```
+
+Restart GNOME Shell (X11: Alt+F2, type `r`, Enter; Wayland: log out and back in), then enable it:
+
+```sh
+gnome-extensions enable notch-island@yogan.local
+```
+
+## Uninstall
+
+```sh
+gnome-extensions disable notch-island@yogan.local
+rm -rf ~/.local/share/gnome-shell/extensions/notch-island@yogan.local
+```
+
+## License
+
+Free and open to everyone under the [MIT License](LICENSE). Use it, change it, share it; just keep
+the credit to **RavanaYogan**.

@@ -8,6 +8,7 @@ import St from 'gi://St';
 import * as Calendar from 'resource:///org/gnome/shell/ui/calendar.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {ControlCentre} from './controlCentre.js';
@@ -38,7 +39,6 @@ const NOTIFICATION_ALERT_SECONDS = 5;
 const CRITICAL_ALERT_SECONDS = 10;
 const MAX_LISTED_NOTIFICATIONS = 3;
 const FALLBACK_NOTIFICATION_ICON = 'dialog-information-symbolic';
-const CONTROL_CENTRE_ROLE = 'notch-island-control-centre';
 const MARKUP_ENTITIES = {'&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&'};
 
 function stateOf(status) {
@@ -336,6 +336,7 @@ const NotchIsland = GObject.registerClass({
         header.add_child(this._bigTime);
         header.add_child(this._dateLabel);
         header.add_child(notificationsButton);
+        this._header = header;
 
         const body = new St.BoxLayout({style_class: 'notch-body'});
         this._calendar = new Calendar.Calendar();
@@ -377,6 +378,20 @@ const NotchIsland = GObject.registerClass({
         this._expandedBox.add_child(notificationsHeader);
         this._expandedBox.add_child(this._notificationsBox);
         this.add_child(this._expandedBox);
+    }
+
+    // The control centre icon sits beside the bell; the notch stays open while its popup is up.
+    setControlCentre(controlCentre) {
+        controlCentre.add_style_class_name('notch-button');
+        controlCentre.container.y_align = Clutter.ActorAlign.CENTER;
+        this._header.insert_child_at_index(controlCentre.container, this._header.get_n_children() - 1);
+        this._controlCentreMenu = controlCentre.menu;
+        this._menuManager = new PopupMenu.PopupMenuManager(controlCentre);
+        this._menuManager.addMenu(controlCentre.menu);
+        controlCentre.menu.connectObject('open-state-changed', (_menu, isOpen) => {
+            if (!isOpen)
+                this._onHoverChanged();
+        }, this);
     }
 
     _buildBarRow(parent, name) {
@@ -561,7 +576,7 @@ const NotchIsland = GObject.registerClass({
         const delay = this.hover ? EXPAND_DELAY_MS : COLLAPSE_DELAY_MS;
         this._hoverTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
             this._hoverTimeoutId = 0;
-            if (this.hover)
+            if (this.hover || this._controlCentreMenu?.isOpen)
                 this._setMode('expanded');
             else
                 this._setMode(this._hasAlert ? 'alert' : 'compact');
@@ -624,12 +639,8 @@ export default class NotchIslandExtension extends Extension {
                 Main.messageTray.bannerBlocked = true;
         }, this);
 
-        // Sits just left of GNOME's system menu in the top-right corner.
         this._controlCentre = new ControlCentre(`${this.path}/icons/control-centre-symbolic.svg`);
-        const rightBoxChildren = Main.panel._rightBox.get_children();
-        const systemMenuIndex = rightBoxChildren.indexOf(Main.panel.statusArea.quickSettings?.container);
-        Main.panel.addToStatusArea(CONTROL_CENTRE_ROLE, this._controlCentre,
-            systemMenuIndex >= 0 ? systemMenuIndex : rightBoxChildren.length, 'right');
+        this._notch.setControlCentre(this._controlCentre);
     }
 
     disable() {

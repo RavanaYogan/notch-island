@@ -72,12 +72,12 @@ function toggleOf(iconName, title) {
     return new St.Button({style_class: 'notch-cc-toggle', toggle_mode: true, can_focus: true, x_expand: true, child: content});
 }
 
-// A panel button beside the system menu whose popup holds network, display, sound and session controls.
+// The notch's control centre button, whose popup holds network, display, sound and session controls.
 export const ControlCentre = GObject.registerClass(
 class ControlCentre extends PanelMenu.Button {
     _init(iconPath) {
         super._init(0.5, 'Control Centre');
-        this.add_child(new St.Icon({style_class: 'system-status-icon', gicon: Gio.icon_new_for_string(iconPath)}));
+        this.add_child(new St.Icon({style_class: 'notch-cc-button-icon', gicon: Gio.icon_new_for_string(iconPath), icon_size: 16}));
         this.menu.actor.add_style_class_name('notch-cc-menu');
         this._cancellable = new Gio.Cancellable();
         this._systemActions = SystemActions.getDefault();

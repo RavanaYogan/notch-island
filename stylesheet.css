@@ -230,6 +230,11 @@
     color: #ffffff;
 }
 
+/* Panel-style buttons size from their child, so the padding sits on the icon. */
+.notch-cc-button-icon {
+    padding: 7px;
+}
+
 .notch-cc-menu .popup-menu-content {
     background-color: #000000;
     color: #ffffff;

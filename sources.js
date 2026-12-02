@@ -27,11 +27,12 @@ export class ClaudeStatus {
     read() {
         try {
             const status = JSON.parse(readText(this._file.get_path()));
-            return {sessions: status.sessions ?? [], usage: status.usage ?? null};
+            return {available: true, sessions: status.sessions ?? [], usage: status.usage ?? null};
         } catch (readError) {
-            if (!readError.matches?.(GLib.FileError, GLib.FileError.NOENT))
+            const isMissing = readError.matches?.(GLib.FileError, GLib.FileError.NOENT) ?? false;
+            if (!isMissing)
                 console.warn(`Notch Island: reading ${this._file.get_path()} failed: ${readError.message}`);
-            return {sessions: [], usage: null};
+            return {available: !isMissing, sessions: [], usage: null};
         }
     }
 
@@ -59,15 +60,20 @@ function labelOfUsageLine(windowName, scope) {
     return !scope || scope === 'all models' ? 'Weekly' : `Weekly ${scope}`;
 }
 
+// The AI CLI when it is installed, on PATH or in ~/.local/bin; null on machines without it.
+export function findCliPath() {
+    const homeCliPath = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'claude']);
+    return GLib.find_program_in_path('claude') ??
+        (GLib.file_test(homeCliPath, GLib.FileTest.IS_EXECUTABLE) ? homeCliPath : null);
+}
+
 // AI usage straight from the CLI's `-p /usage` (no tokens); --safe-mode skips plugins, so no session registers.
-export async function fetchCliUsage(cancellable) {
-    const claudePath = GLib.find_program_in_path('claude') ??
-        GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'claude']);
+export async function fetchCliUsage(cliPath, cancellable) {
     const launcher = new Gio.SubprocessLauncher({
         flags: Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
     });
     launcher.set_cwd(GLib.get_tmp_dir());
-    const usageProcess = launcher.spawnv([claudePath, '--safe-mode', '-p', '/usage']);
+    const usageProcess = launcher.spawnv([cliPath, '--safe-mode', '-p', '/usage']);
     const [stdout] = await usageProcess.communicate_utf8_async(null, cancellable);
     const limits = [];
     for (const line of (stdout ?? '').split('\n')) {

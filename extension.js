@@ -8,10 +8,13 @@ import St from 'gi://St';
 import * as Calendar from 'resource:///org/gnome/shell/ui/calendar.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {ClipboardHistory} from './clipboard.js';
+import {ControlCentre} from './controlCentre.js';
 import {NotificationFeed} from './notifications.js';
-import {ClaudeStatus, SystemStats, fetchCliUsage} from './sources.js';
+import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
 
 const COMPACT_WIDTH = 190;
 const ALERT_WIDTH = 420;
@@ -127,6 +130,7 @@ const NotchIsland = GObject.registerClass({
         });
         this._mode = 'compact';
         this._hasAlert = false;
+        this._headerMenus = [];
         this._alertTimeoutId = 0;
         this._hoverTimeoutId = 0;
         this._statsTimeoutId = 0;
@@ -135,6 +139,8 @@ const NotchIsland = GObject.registerClass({
         this._usage = null;
         this._isFetchingUsage = false;
         this._usageCancellable = new Gio.Cancellable();
+        this._hasStatusFile = false;
+        this._cliPath = findCliPath();
 
         this._buildCompact();
         this._buildAlert();
@@ -334,17 +340,21 @@ const NotchIsland = GObject.registerClass({
         header.add_child(this._bigTime);
         header.add_child(this._dateLabel);
         header.add_child(notificationsButton);
+        this._header = header;
 
         const body = new St.BoxLayout({style_class: 'notch-body'});
         this._calendar = new Calendar.Calendar();
         this._calendar.setEventSource(new Calendar.EmptyEventSource());
         const side = new St.BoxLayout({style_class: 'notch-side', vertical: true, x_expand: true});
-        side.add_child(new St.Label({style_class: 'notch-section-title', text: 'AI SESSIONS'}));
+        this._sessionsTitle = new St.Label({style_class: 'notch-section-title', text: 'AI SESSIONS'});
+        side.add_child(this._sessionsTitle);
         this._sessionsBox = new St.BoxLayout({style_class: 'notch-sessions', vertical: true});
         side.add_child(this._sessionsBox);
-        side.add_child(new St.Label({style_class: 'notch-section-title', text: 'AI USAGE'}));
+        this._usageTitle = new St.Label({style_class: 'notch-section-title', text: 'AI USAGE'});
+        side.add_child(this._usageTitle);
         this._usageBox = new St.BoxLayout({style_class: 'notch-usage', vertical: true});
         side.add_child(this._usageBox);
+        this._syncAiSections();
         side.add_child(new St.Label({style_class: 'notch-section-title', text: 'SYSTEM'}));
         this._cpuBar = this._buildBarRow(side, 'CPU');
         this._memoryBar = this._buildBarRow(side, 'RAM');
@@ -375,6 +385,22 @@ const NotchIsland = GObject.registerClass({
         this._expandedBox.add_child(notificationsHeader);
         this._expandedBox.add_child(this._notificationsBox);
         this.add_child(this._expandedBox);
+    }
+
+    // Header icons with a dropdown share one menu manager, and every popup lines up with the header's right edge.
+    addHeaderMenu(button) {
+        button.add_style_class_name('notch-cc-button');
+        button.container.y_align = Clutter.ActorAlign.CENTER;
+        this._header.add_child(button.container);
+        this._menuManager ??= new PopupMenu.PopupMenuManager(this._header);
+        this._menuManager.addMenu(button.menu);
+        this._headerMenus.push(button.menu);
+        button.menu.connectObject('open-state-changed', (menu, isOpen) => {
+            if (isOpen)
+                menu._boxPointer.setPosition(this._header, 1.0);
+            else
+                this._onHoverChanged();
+        }, this);
     }
 
     _buildBarRow(parent, name) {
@@ -426,13 +452,27 @@ const NotchIsland = GObject.registerClass({
             this._resize();
     }
 
+    setStatusAvailable(isAvailable) {
+        this._hasStatusFile = isAvailable;
+        this._syncAiSections();
+    }
+
+    // Machines without the AI agent tools never see these sections, and nothing is spawned for them.
+    _syncAiSections() {
+        const showsUsage = this._hasStatusFile || this._cliPath !== null;
+        this._sessionsTitle.visible = this._hasStatusFile;
+        this._sessionsBox.visible = this._hasStatusFile;
+        this._usageTitle.visible = showsUsage;
+        this._usageBox.visible = showsUsage;
+    }
+
     _refreshUsageIfStale() {
         const ageSeconds = Date.now() / 1000 - (this._usage?.updated_at ?? 0);
-        if (this._isFetchingUsage || ageSeconds < USAGE_MAX_AGE_SECONDS)
+        if (!this._cliPath || this._isFetchingUsage || ageSeconds < USAGE_MAX_AGE_SECONDS)
             return;
         this._isFetchingUsage = true;
         this.setUsage(this._usage);
-        fetchCliUsage(this._usageCancellable).then(usage => {
+        fetchCliUsage(this._cliPath, this._usageCancellable).then(usage => {
             if (this._usageCancellable.is_cancelled())
                 return;
             this._isFetchingUsage = false;
@@ -526,6 +566,8 @@ const NotchIsland = GObject.registerClass({
             this.add_style_class_name('notch-open');
         if (mode === 'expanded') {
             this._calendar.setDate(new Date());
+            this._cliPath = findCliPath();
+            this._syncAiSections();
             this._refreshUsageIfStale();
             this.emit('expanded');
             this._updateStats();
@@ -559,7 +601,7 @@ const NotchIsland = GObject.registerClass({
         const delay = this.hover ? EXPAND_DELAY_MS : COLLAPSE_DELAY_MS;
         this._hoverTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
             this._hoverTimeoutId = 0;
-            if (this.hover)
+            if (this.hover || this._headerMenus.some(menu => menu.isOpen))
                 this._setMode('expanded');
             else
                 this._setMode(this._hasAlert ? 'alert' : 'compact');
@@ -621,9 +663,18 @@ export default class NotchIslandExtension extends Extension {
             if (!isOpen)
                 Main.messageTray.bannerBlocked = true;
         }, this);
+
+        this._clipboardHistory = new ClipboardHistory();
+        this._notch.addHeaderMenu(this._clipboardHistory);
+        this._controlCentre = new ControlCentre(`${this.path}/icons/control-centre-symbolic.svg`);
+        this._notch.addHeaderMenu(this._controlCentre);
     }
 
     disable() {
+        this._controlCentre.destroy();
+        this._controlCentre = null;
+        this._clipboardHistory.destroy();
+        this._clipboardHistory = null;
         this._dateMenu.menu.disconnectObject(this);
         Main.messageTray.bannerBlocked = false;
         for (const timeoutId of this._transientTimeoutIds)
@@ -644,7 +695,8 @@ export default class NotchIslandExtension extends Extension {
         this._lastStatusById = null;
     }
 
-    _onStatusChanged({sessions, usage}) {
+    _onStatusChanged({available, sessions, usage}) {
+        this._notch.setStatusAvailable(available);
         this._notch.offerUsage(usage);
         for (const session of sessions) {
             const previousState = stateOf(this._lastStatusById.get(session.id));

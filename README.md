@@ -19,6 +19,10 @@ Done by Malan Amirtha Yogan
   settings), Dark Mode, Night Light and Do Not Disturb toggles, brightness and sound sliders with
   decrease and increase buttons (click the speaker to mute), and Settings, Screenshot, Lock,
   Suspend, Log Out and Power Off buttons. Brightness shows only on screens with a backlight (laptops).
+- **Clipboard**: a clipboard icon in the notch's hover panel keeps your last 20 copies, split into
+  Text, Links and Images tabs. Click an item to copy it again, pin it to keep it, or delete it;
+  Clear removes everything that is not pinned. History stays in memory only and is gone after
+  logout, and copies that password managers mark as secret are never saved.
 - **AI panel (optional)**: lists AI agent sessions and usage when a local tool writes
   `$XDG_RUNTIME_DIR/telegram-approve-status.json`. Without it the panel shows "No AI sessions".
 

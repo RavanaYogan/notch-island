@@ -1,0 +1,261 @@
+import Clutter from 'gi://Clutter';
+import GdkPixbuf from 'gi://GdkPixbuf';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
+import St from 'gi://St';
+
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+
+const MAX_UNPINNED_ITEMS = 20;
+const PREVIEW_LENGTH = 200;
+const SECRET_MIME_TYPE = 'x-kde-passwordManagerHint';
+const LINK_PATTERN = /^(https?:\/\/|www\.)\S+$/i;
+const IMAGE_EXTENSIONS = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp'};
+const TABS = [
+    {kind: 'text', title: 'Text', emptyText: 'No copied text yet'},
+    {kind: 'link', title: 'Links', emptyText: 'No copied links yet'},
+    {kind: 'image', title: 'Images', emptyText: 'No copied images yet'},
+];
+
+function previewOf(text) {
+    return text.replace(/\s+/g, ' ').trim().slice(0, PREVIEW_LENGTH);
+}
+
+function iconButtonOf(iconName, accessibleName) {
+    return new St.Button({
+        style_class: 'notch-clip-action',
+        accessible_name: accessibleName,
+        can_focus: true,
+        y_align: Clutter.ActorAlign.CENTER,
+        child: new St.Icon({icon_name: iconName, icon_size: 14}),
+    });
+}
+
+function deleteImageFile(path) {
+    try {
+        Gio.File.new_for_path(path).delete(null);
+    } catch (deleteError) {
+        if (!deleteError.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+            console.warn(`Notch Island: removing clipboard image ${path} failed: ${deleteError.message}`);
+    }
+}
+
+// The notch's clipboard button: recent copies kept in memory, split into text, link and image tabs.
+export const ClipboardHistory = GObject.registerClass(
+class ClipboardHistory extends PanelMenu.Button {
+    _init() {
+        super._init(1.0, 'Clipboard');
+        this.add_child(new St.Icon({style_class: 'notch-cc-button-icon', icon_name: 'edit-paste-symbolic', icon_size: 16}));
+        this.menu.actor.add_style_class_name('notch-cc-menu');
+        this.menu.setSourceAlignment(1.0);
+        this._clipboard = St.Clipboard.get_default();
+        this._items = [];
+        this._readSerial = 0;
+        this._activeKind = 'text';
+        this._imageDirectory = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'notch-island-clipboard']);
+        GLib.mkdir_with_parents(this._imageDirectory, 0o700);
+
+        const content = new St.BoxLayout({style_class: 'notch-clip', vertical: true});
+        content.add_child(this._buildTabs());
+        this._listBox = new St.BoxLayout({style_class: 'notch-clip-list', vertical: true});
+        content.add_child(new St.ScrollView({
+            style_class: 'notch-clip-scroll',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            overlay_scrollbars: true,
+            child: this._listBox,
+        }));
+        this._clearButton = new St.Button({
+            style_class: 'notch-text-button',
+            label: 'Clear',
+            x_align: Clutter.ActorAlign.END,
+        });
+        this._clearButton.connect('clicked', () => this._clearUnpinned());
+        content.add_child(this._clearButton);
+        this.menu.box.add_child(content);
+
+        this.menu.connect('open-state-changed', (_menu, isOpen) => {
+            if (isOpen)
+                this._render();
+        });
+        global.display.get_selection().connectObject('owner-changed', (_selection, selectionType) => {
+            if (selectionType === Meta.SelectionType.SELECTION_CLIPBOARD)
+                this._readClipboard();
+        }, this);
+    }
+
+    _buildTabs() {
+        const tabsBox = new St.BoxLayout({style_class: 'notch-clip-tabs'});
+        tabsBox.layout_manager.homogeneous = true;
+        this._tabButtons = new Map();
+        for (const tab of TABS) {
+            const tabButton = new St.Button({style_class: 'notch-clip-tab', label: tab.title, can_focus: true, x_expand: true});
+            tabButton.connect('clicked', () => {
+                this._activeKind = tab.kind;
+                this._render();
+            });
+            this._tabButtons.set(tab.kind, tabButton);
+            tabsBox.add_child(tabButton);
+        }
+        return tabsBox;
+    }
+
+    _readClipboard() {
+        const readSerial = ++this._readSerial;
+        const mimeTypes = this._clipboard.get_mimetypes(St.ClipboardType.CLIPBOARD);
+        // Password managers flag secrets this way; they never enter the history.
+        if (mimeTypes.includes(SECRET_MIME_TYPE))
+            return;
+        const imageMimeType = mimeTypes.includes('image/png')
+            ? 'image/png'
+            : mimeTypes.find(mimeType => IMAGE_EXTENSIONS[mimeType]);
+        if (imageMimeType) {
+            this._clipboard.get_content(St.ClipboardType.CLIPBOARD, imageMimeType, (_clipboard, bytes) => {
+                if (readSerial === this._readSerial && bytes && bytes.get_size() > 0)
+                    this._addImage(bytes, imageMimeType);
+            });
+            return;
+        }
+        this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_clipboard, text) => {
+            if (readSerial === this._readSerial && text?.trim())
+                this._addText(text);
+        });
+    }
+
+    _addText(text) {
+        const kind = LINK_PATTERN.test(text.trim()) ? 'link' : 'text';
+        const existingItem = this._items.find(item => item.kind === kind && item.text === text);
+        this._pushItem(existingItem ?? {kind, text, pinned: false});
+    }
+
+    _addImage(bytes, mimeType) {
+        const checksum = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
+        const existingItem = this._items.find(item => item.checksum === checksum);
+        if (existingItem) {
+            this._pushItem(existingItem);
+            return;
+        }
+        const path = GLib.build_filenamev([this._imageDirectory, `${checksum}.${IMAGE_EXTENSIONS[mimeType]}`]);
+        try {
+            GLib.file_set_contents(path, bytes.get_data());
+        } catch (writeError) {
+            console.warn(`Notch Island: saving clipboard image ${path} failed: ${writeError.message}`);
+            return;
+        }
+        const [, width, height] = GdkPixbuf.Pixbuf.get_file_info(path);
+        this._pushItem({kind: 'image', path, mimeType, checksum, width, height, pinned: false});
+    }
+
+    _pushItem(item) {
+        this._items = [item, ...this._items.filter(otherItem => otherItem !== item)];
+        this._dropOverflow();
+        if (this.menu.isOpen)
+            this._render();
+    }
+
+    _dropOverflow() {
+        const unpinnedItems = this._items.filter(item => !item.pinned);
+        for (const item of unpinnedItems.slice(MAX_UNPINNED_ITEMS))
+            this._removeItem(item);
+    }
+
+    _removeItem(item) {
+        this._items = this._items.filter(otherItem => otherItem !== item);
+        if (item.path)
+            deleteImageFile(item.path);
+    }
+
+    _clearUnpinned() {
+        for (const item of this._items.filter(otherItem => !otherItem.pinned))
+            this._removeItem(item);
+        this._render();
+    }
+
+    _copy(item) {
+        this.menu.close();
+        if (item.kind !== 'image') {
+            this._clipboard.set_text(St.ClipboardType.CLIPBOARD, item.text);
+            return;
+        }
+        try {
+            const [, contents] = GLib.file_get_contents(item.path);
+            this._clipboard.set_content(St.ClipboardType.CLIPBOARD, item.mimeType, new GLib.Bytes(contents));
+        } catch (copyError) {
+            console.warn(`Notch Island: copying clipboard image ${item.path} failed: ${copyError.message}`);
+        }
+    }
+
+    _render() {
+        for (const tab of TABS) {
+            const count = this._items.filter(item => item.kind === tab.kind).length;
+            const tabButton = this._tabButtons.get(tab.kind);
+            tabButton.label = count > 0 ? `${tab.title}  ${count}` : tab.title;
+            tabButton.checked = tab.kind === this._activeKind;
+        }
+        this._clearButton.visible = this._items.some(item => !item.pinned);
+
+        this._listBox.destroy_all_children();
+        const tabItems = this._items.filter(item => item.kind === this._activeKind);
+        const orderedItems = [...tabItems.filter(item => item.pinned), ...tabItems.filter(item => !item.pinned)];
+        if (orderedItems.length === 0) {
+            const emptyText = TABS.find(tab => tab.kind === this._activeKind).emptyText;
+            this._listBox.add_child(new St.Label({style_class: 'notch-clip-empty', text: emptyText}));
+        }
+        for (const item of orderedItems)
+            this._listBox.add_child(this._rowOf(item));
+    }
+
+    _rowOf(item) {
+        const preview = new St.BoxLayout({style_class: 'notch-clip-preview', x_expand: true, x_align: Clutter.ActorAlign.START});
+        if (item.kind === 'image') {
+            preview.add_child(new St.Widget({
+                style_class: 'notch-clip-thumbnail',
+                style: `background-image: url("${item.path}");`,
+            }));
+        } else if (item.kind === 'link') {
+            preview.add_child(new St.Icon({icon_name: 'insert-link-symbolic', icon_size: 14, y_align: Clutter.ActorAlign.CENTER}));
+        }
+        preview.add_child(new St.Label({
+            style_class: 'notch-clip-text',
+            text: item.kind !== 'image' ? previewOf(item.text) : item.width > 0 ? `Image  ·  ${item.width} × ${item.height}` : 'Image',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const copyButton = new St.Button({style_class: 'notch-clip-copy', accessible_name: 'Copy', can_focus: true, x_expand: true, child: preview});
+        copyButton.connect('clicked', () => this._copy(item));
+
+        const pinButton = iconButtonOf('view-pin-symbolic', item.pinned ? 'Unpin' : 'Pin');
+        pinButton.checked = item.pinned;
+        pinButton.connect('clicked', () => {
+            item.pinned = !item.pinned;
+            this._dropOverflow();
+            this._render();
+        });
+        const deleteButton = iconButtonOf('window-close-symbolic', 'Delete');
+        deleteButton.connect('clicked', () => {
+            this._removeItem(item);
+            this._render();
+        });
+
+        const row = new St.BoxLayout({style_class: 'notch-clip-row'});
+        row.add_child(copyButton);
+        row.add_child(pinButton);
+        row.add_child(deleteButton);
+        return row;
+    }
+
+    _onDestroy() {
+        this._readSerial++;
+        global.display.get_selection().disconnectObject(this);
+        for (const item of this._items)
+            this._removeItem(item);
+        try {
+            Gio.File.new_for_path(this._imageDirectory).delete(null);
+        } catch (deleteError) {
+            console.warn(`Notch Island: removing ${this._imageDirectory} failed: ${deleteError.message}`);
+        }
+        super._onDestroy();
+    }
+});

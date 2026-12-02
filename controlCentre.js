@@ -58,27 +58,28 @@ function tileOf(iconName, title) {
     const texts = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
     texts.add_child(new St.Label({style_class: 'notch-cc-tile-title', text: title}));
     texts.add_child(subtitle);
-    const content = new St.BoxLayout({style_class: 'notch-cc-tile-content'});
+    const content = new St.BoxLayout({style_class: 'notch-cc-tile-content', x_expand: true, x_align: Clutter.ActorAlign.START});
     content.add_child(icon);
     content.add_child(texts);
-    const button = new St.Button({style_class: 'notch-cc-tile', can_focus: true, x_expand: true, child: content});
+    const button = new St.Button({style_class: 'notch-cc-tile', can_focus: true, x_expand: true, y_expand: true, child: content});
     return {button, icon, subtitle};
 }
 
 function toggleOf(iconName, title) {
-    const content = new St.BoxLayout({vertical: true, style_class: 'notch-cc-toggle-content'});
-    content.add_child(new St.Icon({style_class: 'notch-cc-toggle-icon', icon_name: iconName, x_align: Clutter.ActorAlign.CENTER}));
-    content.add_child(new St.Label({style_class: 'notch-cc-toggle-title', text: title, x_align: Clutter.ActorAlign.CENTER}));
-    return new St.Button({style_class: 'notch-cc-toggle', toggle_mode: true, can_focus: true, x_expand: true, child: content});
+    const content = new St.BoxLayout({style_class: 'notch-cc-tile-content', x_expand: true, x_align: Clutter.ActorAlign.START});
+    content.add_child(new St.Icon({style_class: 'notch-cc-tile-icon', icon_name: iconName, y_align: Clutter.ActorAlign.CENTER}));
+    content.add_child(new St.Label({style_class: 'notch-cc-tile-title', text: title, y_align: Clutter.ActorAlign.CENTER}));
+    return new St.Button({style_class: 'notch-cc-toggle', toggle_mode: true, can_focus: true, x_expand: true, y_expand: true, child: content});
 }
 
 // The notch's control centre button, whose popup holds network, display, sound and session controls.
 export const ControlCentre = GObject.registerClass(
 class ControlCentre extends PanelMenu.Button {
     _init(iconPath) {
-        super._init(0.5, 'Control Centre');
+        super._init(1.0, 'Control Centre');
         this.add_child(new St.Icon({style_class: 'notch-cc-button-icon', gicon: Gio.icon_new_for_string(iconPath), icon_size: 16}));
         this.menu.actor.add_style_class_name('notch-cc-menu');
+        this.menu.setSourceAlignment(1.0);
         this._cancellable = new Gio.Cancellable();
         this._systemActions = SystemActions.getDefault();
         this._client = null;
@@ -86,8 +87,11 @@ class ControlCentre extends PanelMenu.Button {
         this._actionBindings = [];
 
         const content = new St.BoxLayout({style_class: 'notch-cc', vertical: true});
-        content.add_child(this._buildNetwork());
-        content.add_child(this._buildToggles());
+        const quickControls = new St.BoxLayout({style_class: 'notch-cc-row'});
+        quickControls.layout_manager.homogeneous = true;
+        quickControls.add_child(this._buildNetwork());
+        quickControls.add_child(this._buildToggles());
+        content.add_child(quickControls);
         content.add_child(this._buildBrightness());
         content.add_child(this._buildVolume());
         content.add_child(this._buildActions());
@@ -110,8 +114,7 @@ class ControlCentre extends PanelMenu.Button {
     }
 
     _buildNetwork() {
-        const row = new St.BoxLayout({style_class: 'notch-cc-row'});
-        row.layout_manager.homogeneous = true;
+        const column = new St.BoxLayout({style_class: 'notch-cc-column', vertical: true, x_expand: true});
         this._wifiTile = tileOf('network-wireless-signal-none-symbolic', 'Wi-Fi');
         this._wifiTile.button.connect('clicked', () => {
             if (this._client)
@@ -119,15 +122,15 @@ class ControlCentre extends PanelMenu.Button {
         });
         this._ethernetTile = tileOf('network-wired-symbolic', 'Ethernet');
         this._ethernetTile.button.connect('clicked', () => this._openSettings('network'));
-        row.add_child(this._wifiTile.button);
-        row.add_child(this._ethernetTile.button);
+        column.add_child(this._wifiTile.button);
+        column.add_child(this._ethernetTile.button);
         this._syncNetwork();
-        return row;
+        return column;
     }
 
     _buildToggles() {
-        const row = new St.BoxLayout({style_class: 'notch-cc-row'});
-        row.layout_manager.homogeneous = true;
+        const column = new St.BoxLayout({style_class: 'notch-cc-column', vertical: true, x_expand: true});
+
         this._interfaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this._darkModeToggle = toggleOf('weather-clear-night-symbolic', 'Dark Mode');
         this._darkModeToggle.connect('clicked', () => {
@@ -144,10 +147,10 @@ class ControlCentre extends PanelMenu.Button {
         this._doNotDisturbToggle = toggleOf('notifications-disabled-symbolic', 'Do Not Disturb');
         this._notificationSettings.bind('show-banners', this._doNotDisturbToggle, 'checked', Gio.SettingsBindFlags.INVERT_BOOLEAN);
 
-        row.add_child(this._darkModeToggle);
-        row.add_child(this._nightLightToggle);
-        row.add_child(this._doNotDisturbToggle);
-        return row;
+        column.add_child(this._darkModeToggle);
+        column.add_child(this._nightLightToggle);
+        column.add_child(this._doNotDisturbToggle);
+        return column;
     }
 
     _buildBrightness() {

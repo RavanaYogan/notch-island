@@ -380,11 +380,11 @@ const NotchIsland = GObject.registerClass({
         this.add_child(this._expandedBox);
     }
 
-    // The control centre icon sits beside the bell; the notch stays open while its popup is up.
+    // The control centre icon ends the header row, so its right-anchored popup lines up with the notch edge.
     setControlCentre(controlCentre) {
-        controlCentre.add_style_class_name('notch-button');
+        controlCentre.add_style_class_name('notch-cc-button');
         controlCentre.container.y_align = Clutter.ActorAlign.CENTER;
-        this._header.insert_child_at_index(controlCentre.container, this._header.get_n_children() - 1);
+        this._header.add_child(controlCentre.container);
         this._controlCentreMenu = controlCentre.menu;
         this._menuManager = new PopupMenu.PopupMenuManager(controlCentre);
         this._menuManager.addMenu(controlCentre.menu);

@@ -14,6 +14,11 @@ Done by Malan Amirtha Yogan
   notifications (click to open the app, x to dismiss, Clear for all).
 - **Island alerts**: the notch pops open by itself for every new desktop notification, with the app
   icon, title, text and sound. Do Not Disturb and per-app notification settings are respected.
+- **Control Centre**: an icon just left of the system menu in the top-right corner opens a panel
+  with Wi-Fi and Ethernet status (click Wi-Fi to turn it on or off, Ethernet opens network
+  settings), Dark Mode, Night Light and Do Not Disturb toggles, brightness and sound sliders with
+  decrease and increase buttons (click the speaker to mute), and Settings, Screenshot, Lock,
+  Suspend, Log Out and Power Off buttons. Brightness shows only on screens with a backlight (laptops).
 - **AI panel (optional)**: lists AI agent sessions and usage when a local tool writes
   `$XDG_RUNTIME_DIR/telegram-approve-status.json`. Without it the panel shows "No AI sessions".
 

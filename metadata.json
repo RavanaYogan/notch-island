@@ -1,7 +1,7 @@
 {
   "uuid": "notch-island@yogan.local",
   "name": "Notch Island",
-  "description": "Minimal MacBook-style notch for Linux that grows into a panel with clock, calendar, AI sessions and system stats, and pops open on alerts and notifications.",
+  "description": "Minimal MacBook-style notch for Linux that grows into a panel with clock, calendar, AI sessions and system stats, pops open on alerts and notifications, plus a control centre for network, brightness, sound and power.",
   "shell-version": ["46"],
   "version": 4
 }

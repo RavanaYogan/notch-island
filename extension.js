@@ -10,6 +10,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {ControlCentre} from './controlCentre.js';
 import {NotificationFeed} from './notifications.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage} from './sources.js';
 
@@ -37,6 +38,7 @@ const NOTIFICATION_ALERT_SECONDS = 5;
 const CRITICAL_ALERT_SECONDS = 10;
 const MAX_LISTED_NOTIFICATIONS = 3;
 const FALLBACK_NOTIFICATION_ICON = 'dialog-information-symbolic';
+const CONTROL_CENTRE_ROLE = 'notch-island-control-centre';
 const MARKUP_ENTITIES = {'&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&'};
 
 function stateOf(status) {
@@ -621,9 +623,18 @@ export default class NotchIslandExtension extends Extension {
             if (!isOpen)
                 Main.messageTray.bannerBlocked = true;
         }, this);
+
+        // Sits just left of GNOME's system menu in the top-right corner.
+        this._controlCentre = new ControlCentre(`${this.path}/icons/control-centre-symbolic.svg`);
+        const rightBoxChildren = Main.panel._rightBox.get_children();
+        const systemMenuIndex = rightBoxChildren.indexOf(Main.panel.statusArea.quickSettings?.container);
+        Main.panel.addToStatusArea(CONTROL_CENTRE_ROLE, this._controlCentre,
+            systemMenuIndex >= 0 ? systemMenuIndex : rightBoxChildren.length, 'right');
     }
 
     disable() {
+        this._controlCentre.destroy();
+        this._controlCentre = null;
         this._dateMenu.menu.disconnectObject(this);
         Main.messageTray.bannerBlocked = false;
         for (const timeoutId of this._transientTimeoutIds)

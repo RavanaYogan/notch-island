@@ -101,7 +101,6 @@ class ControlCentre extends PanelMenu.Button {
             if (isOpen)
                 this._syncNetwork();
         });
-        this.connect('destroy', () => this._onDestroy());
 
         this._connectNetwork();
         this._connectBrightness();
@@ -394,5 +393,6 @@ class ControlCentre extends PanelMenu.Button {
         for (const binding of this._actionBindings)
             binding.unbind();
         this._actionBindings = [];
+        super._onDestroy();
     }
 });

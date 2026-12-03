@@ -1,11 +1,17 @@
 import Clutter from 'gi://Clutter';
+import Gdm from 'gi://Gdm';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GnomeBluetooth from 'gi://GnomeBluetooth?version=3.0';
 import GObject from 'gi://GObject';
 import Gvc from 'gi://Gvc';
+import Meta from 'gi://Meta';
 import NM from 'gi://NM';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {PopupAnimation} from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 import {loadInterfaceXML} from 'resource:///org/gnome/shell/misc/fileUtils.js';
@@ -16,6 +22,16 @@ Gio._promisify(NM.Client, 'new_async');
 
 const BRIGHTNESS_BUS_NAME = 'org.gnome.SettingsDaemon.Power';
 const BRIGHTNESS_OBJECT_PATH = '/org/gnome/SettingsDaemon/Power';
+const RFKILL_BUS_NAME = 'org.gnome.SettingsDaemon.Rfkill';
+const RFKILL_OBJECT_PATH = '/org/gnome/SettingsDaemon/Rfkill';
+const POWER_PROFILES_BUS_NAME = 'net.hadess.PowerProfiles';
+const POWER_PROFILES_OBJECT_PATH = '/net/hadess/PowerProfiles';
+const POWER_PROFILES = [
+    {profile: 'power-saver', title: 'Power Saver', iconName: 'power-profile-power-saver-symbolic'},
+    {profile: 'balanced', title: 'Balanced', iconName: 'power-profile-balanced-symbolic'},
+    {profile: 'performance', title: 'Performance', iconName: 'power-profile-performance-symbolic'},
+];
+const POWER_MENU_GAP = 20;
 const BRIGHTNESS_STEP = 0.1;
 const VOLUME_STEP = 0.05;
 const SETTINGS_APP_ID = 'org.gnome.Settings.desktop';
@@ -72,7 +88,7 @@ function toggleOf(iconName, title) {
     return new St.Button({style_class: 'notch-cc-toggle', toggle_mode: true, can_focus: true, x_expand: true, y_expand: true, child: content});
 }
 
-// The notch's control centre button, whose popup holds network, display, sound and session controls.
+// The notch's control centre button, whose popup holds connectivity, power mode, display, sound and session controls.
 export const ControlCentre = GObject.registerClass(
 class ControlCentre extends PanelMenu.Button {
     _init(iconPath) {
@@ -84,7 +100,10 @@ class ControlCentre extends PanelMenu.Button {
         this._systemActions = SystemActions.getDefault();
         this._client = null;
         this._sink = null;
+        this._rfkillProxy = null;
+        this._powerProfilesProxy = null;
         this._actionBindings = [];
+        this._lockdownSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.lockdown'});
 
         const content = new St.BoxLayout({style_class: 'notch-cc', vertical: true});
         const quickControls = new St.BoxLayout({style_class: 'notch-cc-row'});
@@ -92,17 +111,29 @@ class ControlCentre extends PanelMenu.Button {
         quickControls.add_child(this._buildNetwork());
         quickControls.add_child(this._buildToggles());
         content.add_child(quickControls);
+        content.add_child(this._buildPowerModes());
         content.add_child(this._buildBrightness());
         content.add_child(this._buildVolume());
         content.add_child(this._buildActions());
-        this.menu.box.add_child(content);
+        // The power list floats below the panel like a dropdown instead of making the panel taller.
+        const panel = new St.Widget({layout_manager: new Clutter.BinLayout()});
+        panel.add_child(content);
+        panel.add_child(this._buildPowerMenu());
+        this.menu.box.add_child(panel);
 
         this.menu.connect('open-state-changed', (_menu, isOpen) => {
-            if (isOpen)
+            if (isOpen) {
                 this._syncNetwork();
+                this._syncBluetooth();
+            } else {
+                this._powerButton.checked = false;
+            }
         });
 
         this._connectNetwork();
+        this._connectBluetooth();
+        this._connectRfkill();
+        this._connectPowerProfiles();
         this._connectBrightness();
         this._mixer = getMixerControl();
         this._mixer.connectObject(
@@ -121,8 +152,11 @@ class ControlCentre extends PanelMenu.Button {
         });
         this._ethernetTile = tileOf('network-wired-symbolic', 'Ethernet');
         this._ethernetTile.button.connect('clicked', () => this._openSettings('network'));
+        this._bluetoothTile = tileOf('bluetooth-disabled-symbolic', 'Bluetooth');
+        this._bluetoothTile.button.connect('clicked', () => this._toggleBluetooth());
         column.add_child(this._wifiTile.button);
         column.add_child(this._ethernetTile.button);
+        column.add_child(this._bluetoothTile.button);
         this._syncNetwork();
         return column;
     }
@@ -142,14 +176,38 @@ class ControlCentre extends PanelMenu.Button {
         this._nightLightToggle = toggleOf('night-light-symbolic', 'Night Light');
         this._colorSettings.bind('night-light-enabled', this._nightLightToggle, 'checked', Gio.SettingsBindFlags.DEFAULT);
 
-        this._notificationSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
-        this._doNotDisturbToggle = toggleOf('notifications-disabled-symbolic', 'Do Not Disturb');
-        this._notificationSettings.bind('show-banners', this._doNotDisturbToggle, 'checked', Gio.SettingsBindFlags.INVERT_BOOLEAN);
+        this._airplaneModeToggle = toggleOf('airplane-mode-symbolic', 'Airplane Mode');
+        this._airplaneModeToggle.connect('clicked', () => {
+            if (this._rfkillProxy?.g_name_owner)
+                this._rfkillProxy.AirplaneMode = this._airplaneModeToggle.checked;
+        });
 
         column.add_child(this._darkModeToggle);
         column.add_child(this._nightLightToggle);
-        column.add_child(this._doNotDisturbToggle);
+        column.add_child(this._airplaneModeToggle);
         return column;
+    }
+
+    _buildPowerModes() {
+        this._powerModesSection = new St.BoxLayout({style_class: 'notch-cc-section', vertical: true, visible: false});
+        this._powerModesSection.add_child(new St.Label({style_class: 'notch-cc-section-title', text: 'Power Mode'}));
+        const row = new St.BoxLayout({style_class: 'notch-cc-modes'});
+        row.layout_manager.homogeneous = true;
+        this._powerModeButtons = new Map();
+        for (const {profile, title, iconName} of POWER_PROFILES) {
+            const content = new St.BoxLayout({style_class: 'notch-cc-mode-content', vertical: true, x_expand: true});
+            content.add_child(new St.Icon({icon_name: iconName, icon_size: 16, x_align: Clutter.ActorAlign.CENTER}));
+            content.add_child(new St.Label({style_class: 'notch-cc-mode-label', text: title, x_align: Clutter.ActorAlign.CENTER}));
+            const button = new St.Button({style_class: 'notch-cc-mode', accessible_name: title, can_focus: true, x_expand: true, child: content});
+            button.connect('clicked', () => {
+                if (this._powerProfilesProxy?.g_name_owner)
+                    this._powerProfilesProxy.ActiveProfile = profile;
+            });
+            this._powerModeButtons.set(profile, button);
+            row.add_child(button);
+        }
+        this._powerModesSection.add_child(row);
+        return this._powerModesSection;
     }
 
     _buildBrightness() {
@@ -203,30 +261,99 @@ class ControlCentre extends PanelMenu.Button {
         return section;
     }
 
+    // Settings and Screenshot sit on the left; Lock and the Power dropdown on the right.
     _buildActions() {
         const row = new St.BoxLayout({style_class: 'notch-cc-actions'});
         const settingsButton = roundButtonOf('org.gnome.Settings-symbolic', 'Settings');
         settingsButton.connect('clicked', () => this._openSettings());
         const screenshotButton = roundButtonOf('camera-photo-symbolic', 'Screenshot');
-        screenshotButton.connect('clicked', () => this._runAction(() => this._systemActions.activateScreenshotUI()));
+        screenshotButton.connect('clicked', () => this._openScreenshotUI());
+        const lockButton = roundButtonOf('system-lock-screen-symbolic', 'Lock');
+        lockButton.connect('clicked', () => this._runAction(() => this._systemActions.activateLockScreen()));
+        this._actionBindings.push(
+            this._systemActions.bind_property('can-lock-screen', lockButton, 'visible', GObject.BindingFlags.SYNC_CREATE));
+
+        const powerContent = new St.BoxLayout({style_class: 'notch-cc-power-content'});
+        powerContent.add_child(new St.Icon({icon_name: 'system-shutdown-symbolic', icon_size: 16, y_align: Clutter.ActorAlign.CENTER}));
+        powerContent.add_child(new St.Icon({icon_name: 'pan-down-symbolic', icon_size: 12, y_align: Clutter.ActorAlign.CENTER}));
+        this._powerButton = new St.Button({
+            style_class: 'notch-cc-round notch-cc-power',
+            accessible_name: 'Power',
+            can_focus: true,
+            toggle_mode: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            child: powerContent,
+        });
+        this._powerButton.connect('notify::checked', () => {
+            this._powerMenu.visible = this._powerButton.checked;
+        });
+
         row.add_child(settingsButton);
         row.add_child(screenshotButton);
         row.add_child(new St.Widget({x_expand: true}));
-
-        const sessionActions = [
-            ['system-lock-screen-symbolic', 'Lock', 'can-lock-screen', () => this._systemActions.activateLockScreen()],
-            ['media-playback-pause-symbolic', 'Suspend', 'can-suspend', () => this._systemActions.activateSuspend()],
-            ['system-log-out-symbolic', 'Log Out', 'can-logout', () => this._systemActions.activateLogout()],
-            ['system-shutdown-symbolic', 'Power Off', 'can-power-off', () => this._systemActions.activatePowerOff()],
-        ];
-        for (const [iconName, accessibleName, capability, activate] of sessionActions) {
-            const button = roundButtonOf(iconName, accessibleName);
-            button.connect('clicked', () => this._runAction(activate));
-            this._actionBindings.push(
-                this._systemActions.bind_property(capability, button, 'visible', GObject.BindingFlags.SYNC_CREATE));
-            row.add_child(button);
-        }
+        row.add_child(lockButton);
+        row.add_child(this._powerButton);
         return row;
+    }
+
+    _buildPowerMenu() {
+        this._powerMenu = new St.BoxLayout({
+            style_class: 'notch-cc-power-menu',
+            vertical: true,
+            visible: false,
+            x_expand: true,
+            y_expand: true,
+            x_align: Clutter.ActorAlign.END,
+            y_align: Clutter.ActorAlign.END,
+        });
+        this._powerMenu.connect('notify::height', () => {
+            this._powerMenu.translation_y = this._powerMenu.height + POWER_MENU_GAP;
+        });
+        const entries = [
+            ['system-shutdown-symbolic', 'Power Off…', 'can-power-off', () => this._systemActions.activatePowerOff()],
+            ['system-switch-user-symbolic', 'Switch User…', null, () => this._switchUser()],
+            ['system-reboot-symbolic', 'Restart…', 'can-restart', () => this._systemActions.activateRestart()],
+            ['system-log-out-symbolic', 'Log Out', 'can-logout', () => this._systemActions.activateLogout()],
+        ];
+        for (const [iconName, title, capability, activate] of entries) {
+            const content = new St.BoxLayout({style_class: 'notch-cc-power-item-content', x_expand: true});
+            content.add_child(new St.Icon({icon_name: iconName, icon_size: 16, y_align: Clutter.ActorAlign.CENTER}));
+            content.add_child(new St.Label({text: title, y_align: Clutter.ActorAlign.CENTER}));
+            const item = new St.Button({style_class: 'notch-cc-power-item', can_focus: true, x_expand: true, child: content});
+            item.connect('clicked', () => this._runAction(activate));
+            if (capability) {
+                this._actionBindings.push(
+                    this._systemActions.bind_property(capability, item, 'visible', GObject.BindingFlags.SYNC_CREATE));
+            } else {
+                this._lockdownSettings.bind('disable-user-switching', item, 'visible', Gio.SettingsBindFlags.INVERT_BOOLEAN);
+                this._switchUserItem = item;
+            }
+            this._powerMenu.add_child(item);
+        }
+        return this._powerMenu;
+    }
+
+    // GNOME offers Switch User only with several accounts; like GNOME, lock first and then open the login screen.
+    _switchUser() {
+        if (this._systemActions.can_switch_user) {
+            this._systemActions.activateSwitchUser();
+            return;
+        }
+        Main.screenShield.lock(false);
+        Clutter.threads_add_repaint_func_full(Clutter.RepaintFlags.POST_PAINT, () => {
+            Gdm.goto_login_session_sync(null);
+            return false;
+        });
+    }
+
+    // Same as GNOME's own quick settings button: open the tool on the next frame, after the menu has let go.
+    _openScreenshotUI() {
+        global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+            Main.screenshotUI.open().catch(screenshotError =>
+                console.warn(`Notch Island: opening the screenshot tool failed: ${screenshotError.message}`));
+            return GLib.SOURCE_REMOVE;
+        });
+        this.menu.close(PopupAnimation.NONE);
     }
 
     _runAction(activate) {
@@ -310,6 +437,106 @@ class ControlCentre extends PanelMenu.Button {
         this._ethernetTile.button.visible = !this._client || ethernetDevices.length > 0;
     }
 
+    _connectBluetooth() {
+        this._bluetoothClient = new GnomeBluetooth.Client();
+        this._bluetoothClient.connectObject(
+            'notify::default-adapter', () => this._syncBluetooth(),
+            'notify::default-adapter-powered', () => this._syncBluetooth(),
+            'notify::default-adapter-state', () => this._syncBluetooth(),
+            'device-added', () => this._syncBluetooth(),
+            'device-removed', () => this._syncBluetooth(),
+            this);
+        this._syncBluetooth();
+    }
+
+    _syncBluetooth() {
+        const client = this._bluetoothClient;
+        const hasAdapter = client.default_adapter_state !== GnomeBluetooth.AdapterState.ABSENT;
+        const isOn = hasAdapter && client.default_adapter_powered;
+        let status = 'No adapter';
+        if (hasAdapter && !isOn) {
+            status = 'Off';
+        } else if (isOn) {
+            const devices = client.get_devices();
+            status = 'On';
+            for (let index = 0; index < devices.get_n_items(); index++) {
+                const device = devices.get_item(index);
+                if (device.connected) {
+                    status = device.alias || device.name || 'Connected';
+                    break;
+                }
+            }
+        }
+        this._bluetoothTile.subtitle.text = status;
+        this._bluetoothTile.icon.icon_name = isOn ? 'bluetooth-active-symbolic' : 'bluetooth-disabled-symbolic';
+        this._bluetoothTile.button.checked = isOn;
+    }
+
+    // Without an adapter there is nothing to switch, so the tile opens Bluetooth settings instead.
+    _toggleBluetooth() {
+        const client = this._bluetoothClient;
+        if (client.default_adapter_state === GnomeBluetooth.AdapterState.ABSENT) {
+            this._openSettings('bluetooth');
+            return;
+        }
+        const isOn = client.default_adapter_powered;
+        const hasRfkill = Boolean(this._rfkillProxy?.g_name_owner);
+        if (hasRfkill)
+            this._rfkillProxy.BluetoothAirplaneMode = isOn;
+        if (!isOn || !hasRfkill)
+            client.default_adapter_powered = !isOn;
+    }
+
+    _connectRfkill() {
+        const RfkillProxy = Gio.DBusProxy.makeProxyWrapper(loadInterfaceXML('org.gnome.SettingsDaemon.Rfkill'));
+        new RfkillProxy(Gio.DBus.session, RFKILL_BUS_NAME, RFKILL_OBJECT_PATH, (proxy, proxyError) => {
+            if (proxyError) {
+                if (!this._cancellable.is_cancelled())
+                    console.warn(`Notch Island: airplane mode unavailable: ${proxyError.message}`);
+                return;
+            }
+            this._rfkillProxy = proxy;
+            proxy.connectObject('g-properties-changed', () => {
+                this._syncAirplaneMode();
+                this._syncBluetooth();
+            }, this);
+            this._syncAirplaneMode();
+        }, this._cancellable);
+    }
+
+    _syncAirplaneMode() {
+        this._airplaneModeToggle.checked = Boolean(this._rfkillProxy?.AirplaneMode);
+    }
+
+    _connectPowerProfiles() {
+        const PowerProfilesProxy = Gio.DBusProxy.makeProxyWrapper(loadInterfaceXML('net.hadess.PowerProfiles'));
+        new PowerProfilesProxy(Gio.DBus.system, POWER_PROFILES_BUS_NAME, POWER_PROFILES_OBJECT_PATH, (proxy, proxyError) => {
+            if (proxyError) {
+                if (!this._cancellable.is_cancelled())
+                    console.warn(`Notch Island: power modes unavailable: ${proxyError.message}`);
+                return;
+            }
+            this._powerProfilesProxy = proxy;
+            proxy.connectObject(
+                'g-properties-changed', () => this._syncPowerModes(),
+                'notify::g-name-owner', () => this._syncPowerModes(),
+                this);
+            this._syncPowerModes();
+        }, this._cancellable);
+    }
+
+    // Only the modes the machine offers are shown, and the section hides when power-profiles-daemon is missing.
+    _syncPowerModes() {
+        const proxy = this._powerProfilesProxy;
+        const profiles = proxy?.g_name_owner ? proxy.Profiles ?? [] : [];
+        const available = new Set(profiles.map(entry => entry.Profile?.unpack()));
+        this._powerModesSection.visible = available.size > 0;
+        for (const [profile, button] of this._powerModeButtons) {
+            button.visible = available.has(profile);
+            button.checked = proxy?.ActiveProfile === profile;
+        }
+    }
+
     _syncDarkMode() {
         this._darkModeToggle.checked = this._interfaceSettings.get_string('color-scheme') === 'prefer-dark';
     }
@@ -385,9 +612,15 @@ class ControlCentre extends PanelMenu.Button {
         this._client = null;
         this._brightnessProxy?.disconnectObject(this);
         this._brightnessProxy = null;
+        this._bluetoothClient.disconnectObject(this);
+        this._bluetoothClient = null;
+        this._rfkillProxy?.disconnectObject(this);
+        this._rfkillProxy = null;
+        this._powerProfilesProxy?.disconnectObject(this);
+        this._powerProfilesProxy = null;
         this._interfaceSettings.disconnectObject(this);
         Gio.Settings.unbind(this._nightLightToggle, 'checked');
-        Gio.Settings.unbind(this._doNotDisturbToggle, 'checked');
+        Gio.Settings.unbind(this._switchUserItem, 'visible');
         for (const binding of this._actionBindings)
             binding.unbind();
         this._actionBindings = [];

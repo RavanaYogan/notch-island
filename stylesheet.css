@@ -94,10 +94,80 @@
 }
 
 .notch-island .calendar {
-    background-color: transparent;
+    background-color: #000000;
     border: none;
+    border-radius: 18px;
     margin: 0;
-    padding: 0;
+    padding: 8px;
+}
+
+.notch-island .notch-body .calendar .calendar-month-label,
+.notch-island .notch-body .calendar .pager-button,
+.notch-island .notch-body .calendar .calendar-day,
+.notch-island .notch-body .calendar .calendar-day:focus,
+.notch-island .notch-body .calendar .calendar-day:selected {
+    background-color: #2c2c2e;
+    color: #ffffff;
+    border: none;
+    box-shadow: none;
+}
+
+.notch-island .notch-body .calendar .calendar-month-label:hover,
+.notch-island .notch-body .calendar .pager-button:hover,
+.notch-island .notch-body .calendar .calendar-day:hover,
+.notch-island .notch-body .calendar .calendar-day:focus:hover {
+    background-color: #48484a;
+}
+
+.notch-island .notch-body .calendar .calendar-day-heading {
+    background-color: transparent;
+    color: #8e8e93;
+    box-shadow: none;
+}
+
+.notch-island .notch-body .calendar .calendar-day.calendar-other-month {
+    color: #8e8e93;
+}
+
+.notch-island .notch-body .calendar .calendar-day.calendar-today,
+.notch-island .notch-body .calendar .calendar-day.calendar-today:hover,
+.notch-island .notch-body .calendar .calendar-day.calendar-today:focus,
+.notch-island .notch-body .calendar .calendar-day.calendar-today:selected {
+    background-color: #0a84ff;
+    color: #ffffff;
+}
+
+.notch-island.notch-light .calendar {
+    background-color: transparent;
+}
+
+.notch-island.notch-light .notch-body .calendar .calendar-month-label,
+.notch-island.notch-light .notch-body .calendar .pager-button,
+.notch-island.notch-light .notch-body .calendar .calendar-day,
+.notch-island.notch-light .notch-body .calendar .calendar-day:focus,
+.notch-island.notch-light .notch-body .calendar .calendar-day:selected {
+    background-color: #e5e5ea;
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-body .calendar .calendar-month-label:hover,
+.notch-island.notch-light .notch-body .calendar .pager-button:hover,
+.notch-island.notch-light .notch-body .calendar .calendar-day:hover,
+.notch-island.notch-light .notch-body .calendar .calendar-day:focus:hover {
+    background-color: #c7c7cc;
+}
+
+.notch-island.notch-light .notch-body .calendar .calendar-day-heading,
+.notch-island.notch-light .notch-body .calendar .calendar-day.calendar-other-month {
+    color: #6e6e73;
+}
+
+.notch-island.notch-light .notch-body .calendar .calendar-day.calendar-today,
+.notch-island.notch-light .notch-body .calendar .calendar-day.calendar-today:hover,
+.notch-island.notch-light .notch-body .calendar .calendar-day.calendar-today:focus,
+.notch-island.notch-light .notch-body .calendar .calendar-day.calendar-today:selected {
+    background-color: #0a84ff;
+    color: #ffffff;
 }
 
 .notch-side {
@@ -552,4 +622,114 @@
 
 .notch-home-button:hover {
     color: #a1a1a6;
+}
+
+.notch-cc-modes {
+    spacing: 6px;
+}
+
+.notch-cc-mode {
+    padding: 8px 4px;
+    border-radius: 12px;
+    background-color: #2c2c2e;
+    color: #ffffff;
+}
+
+.notch-cc-mode:hover {
+    background-color: #3a3a3c;
+}
+
+.notch-cc-mode:checked {
+    background-color: #0a84ff;
+}
+
+.notch-cc-mode-content {
+    spacing: 4px;
+}
+
+.notch-cc-mode-label {
+    font-size: 8.5pt;
+    font-weight: bold;
+}
+
+.notch-cc-power-content {
+    spacing: 2px;
+}
+
+.notch-cc-round:checked {
+    background-color: #0a84ff;
+}
+
+.notch-cc-power-menu {
+    min-width: 190px;
+    padding: 6px;
+    spacing: 2px;
+    border: 1px solid #2c2c2e;
+    border-radius: 16px;
+    background-color: #000000;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.notch-cc-power-item {
+    padding: 8px 10px;
+    border-radius: 10px;
+    color: #ffffff;
+    font-size: 9.5pt;
+}
+
+.notch-cc-power-item:hover {
+    background-color: #2c2c2e;
+}
+
+.notch-cc-power-item-content {
+    spacing: 10px;
+}
+
+.notch-island.notch-light {
+    background-color: #ffffff;
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-date,
+.notch-island.notch-light .notch-stat-name,
+.notch-island.notch-light .notch-session-status,
+.notch-island.notch-light .notch-empty,
+.notch-island.notch-light .notch-network,
+.notch-island.notch-light .notch-reset,
+.notch-island.notch-light .notch-section-title,
+.notch-island.notch-light .notch-notification-meta,
+.notch-island.notch-light .notch-notification-body,
+.notch-island.notch-light .notch-dismiss {
+    color: #6e6e73;
+}
+
+.notch-island.notch-light .notch-home-button {
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-bar-track {
+    background-color: #e5e5ea;
+}
+
+.notch-island.notch-light .notch-cc-button,
+.notch-island.notch-light .notch-text-button {
+    background-color: #e5e5ea;
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-cc-button:hover,
+.notch-island.notch-light .notch-cc-button:active,
+.notch-island.notch-light .notch-text-button:hover,
+.notch-island.notch-light .notch-dismiss:hover {
+    background-color: #d1d1d6;
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-notification-open {
+    background-color: #f2f2f7;
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-notification-open:hover {
+    background-color: #e5e5ea;
 }

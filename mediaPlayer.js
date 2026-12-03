@@ -311,6 +311,8 @@ export const MediaView = GObject.registerClass({
         this._isActive = false;
         this._pollTimeoutId = 0;
         this._lyricsSource = new LyricsSource();
+        this._lyricsEnabled = true;
+        this._particlesEnabled = true;
         this._lyrics = null;
         this._lyricsKey = null;
         this._lyricsCancellable = null;
@@ -359,6 +361,20 @@ export const MediaView = GObject.registerClass({
         this._syncParticles();
         this._requestLyrics();
         this._syncLyricTicking();
+    }
+
+    // Feature switches from the notch's settings.
+    setFeatures({lyrics, particles, equalizer}) {
+        this._particlesEnabled = particles;
+        this.equalizer.setEnabled(equalizer);
+        if (this._lyricsEnabled !== lyrics) {
+            this._lyricsEnabled = lyrics;
+            this._lyricsCancellable?.cancel();
+            this._lyricsKey = null;
+            this._setLyrics(null);
+        }
+        this._syncParticles();
+        this._requestLyrics();
     }
 
     _buildLyrics() {
@@ -500,7 +516,7 @@ export const MediaView = GObject.registerClass({
     }
 
     _syncParticles() {
-        if (this._isActive && this._player?.status === 'Playing')
+        if (this._particlesEnabled && this._isActive && this._player?.status === 'Playing')
             this.particles.start();
         else
             this.particles.stop();
@@ -509,7 +525,7 @@ export const MediaView = GObject.registerClass({
     // Lyrics are looked up only once the card is open, so closed-notch listening sends nothing anywhere.
     _requestLyrics() {
         const player = this._player;
-        if (!this._isActive || !player?.title || this._lyricsKey !== null)
+        if (!this._lyricsEnabled || !this._isActive || !player?.title || this._lyricsKey !== null)
             return;
         const lyricsKey = `${player.artist}\n${player.title}`;
         this._lyricsKey = lyricsKey;

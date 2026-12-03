@@ -180,6 +180,7 @@ class PillEqualizer extends St.BoxLayout {
     _init() {
         super._init({style_class: 'notch-equalizer', y_align: Clutter.ActorAlign.CENTER, visible: false});
         this._isPlaying = false;
+        this._isEnabled = true;
         this._stepTimeoutId = 0;
         this._bars = [];
         for (let index = 0; index < EQUALIZER_BAR_COUNT; index++) {
@@ -197,7 +198,16 @@ class PillEqualizer extends St.BoxLayout {
 
     setPlaying(isPlaying) {
         this._isPlaying = isPlaying;
-        this.visible = isPlaying;
+        this._syncVisibility();
+    }
+
+    setEnabled(isEnabled) {
+        this._isEnabled = isEnabled;
+        this._syncVisibility();
+    }
+
+    _syncVisibility() {
+        this.visible = this._isPlaying && this._isEnabled;
         this._syncStepping();
     }
 
@@ -207,7 +217,7 @@ class PillEqualizer extends St.BoxLayout {
     }
 
     _syncStepping() {
-        const shouldStep = this._isPlaying && this.mapped;
+        const shouldStep = this.visible && this.mapped;
         if (shouldStep && !this._stepTimeoutId) {
             this._stepTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, EQUALIZER_STEP_MS, () => {
                 for (const bar of this._bars) {

@@ -67,6 +67,35 @@ git clone https://github.com/RavanaYogan/notch-island.git \
 
 Then restart GNOME Shell and enable it as above.
 
+## Update
+
+Notch Island does not update itself. To get the newest version, run the same commands for the way you
+installed it, then restart GNOME Shell (X11: Alt+F2, type `r`, Enter; Wayland: log out and back in).
+Your settings are kept.
+
+### Downloaded zip
+
+The `latest` link always points to the newest release:
+
+```sh
+wget https://github.com/RavanaYogan/notch-island/releases/latest/download/notch-island@ravanayogan.github.io.shell-extension.zip
+gnome-extensions install --force notch-island@ravanayogan.github.io.shell-extension.zip
+```
+
+### From source
+
+```sh
+git -C ~/.local/share/gnome-shell/extensions/notch-island@ravanayogan.github.io pull
+```
+
+To hear about new versions, click **Watch → Custom → Releases** on the
+[GitHub page](https://github.com/RavanaYogan/notch-island). The installed version shows in the
+Extensions app, or run:
+
+```sh
+gnome-extensions info notch-island@ravanayogan.github.io
+```
+
 ## Uninstall
 
 ```sh

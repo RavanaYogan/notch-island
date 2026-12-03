@@ -434,3 +434,16 @@
     font-size: 9pt;
     text-align: center;
 }
+
+.notch-bell {
+    width: 360px;
+    spacing: 8px;
+}
+
+.notch-bell-header {
+    padding: 0 2px;
+}
+
+.notch-bell-scroll {
+    max-height: 420px;
+}

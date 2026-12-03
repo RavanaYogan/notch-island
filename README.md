@@ -12,6 +12,8 @@ Done by Malan Amirtha Yogan
 - **Compact pill**: shows the time, a status dot and an unread-notification badge.
 - **Hover panel**: big clock, date, month calendar, CPU, RAM and network speed, plus the latest
   notifications (click to open the app, x to dismiss, Clear for all).
+- **Notifications**: the bell in the notch's hover panel opens a dropdown with every notification,
+  newest first. Click one to open its app, x to dismiss it, or Clear all.
 - **Island alerts**: the notch pops open by itself for every new desktop notification, with the app
   icon, title, text and sound. Do Not Disturb and per-app notification settings are respected.
 - **Control Centre**: an icon next to the bell in the notch's hover panel opens a panel

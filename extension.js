@@ -12,6 +12,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {ClipboardHistory} from './clipboard.js';
+import {NotificationCentre} from './notificationCentre.js';
 import {ControlCentre} from './controlCentre.js';
 import {NotificationFeed} from './notifications.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
@@ -215,7 +216,7 @@ const NotchIsland = GObject.registerClass({
         if (notifications.length === 0)
             this._notificationsBox.add_child(new St.Label({style_class: 'notch-empty', text: 'No notifications'}));
         for (const notification of notifications.slice(0, MAX_LISTED_NOTIFICATIONS))
-            this._notificationsBox.add_child(this._notificationRowOf(notification));
+            this._notificationsBox.add_child(this.notificationRowOf(notification));
         const hiddenCount = notifications.length - MAX_LISTED_NOTIFICATIONS;
         if (hiddenCount > 0) {
             this._notificationsBox.add_child(new St.Label({
@@ -227,9 +228,9 @@ const NotchIsland = GObject.registerClass({
             this._resize();
     }
 
-    _notificationRowOf(notification) {
+    notificationRowOf(notification) {
         const row = new St.BoxLayout({style_class: 'notch-notification'});
-        const content = new St.BoxLayout({style_class: 'notch-notification-content'});
+        const content = new St.BoxLayout({style_class: 'notch-notification-content', x_expand: true});
         content.add_child(new St.Icon({
             style_class: 'notch-notification-icon',
             gicon: iconOf(notification),
@@ -330,16 +331,8 @@ const NotchIsland = GObject.registerClass({
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        const notificationsButton = new St.Button({
-            style_class: 'notch-button',
-            accessible_name: 'Notifications',
-            y_align: Clutter.ActorAlign.CENTER,
-            child: new St.Icon({icon_name: 'preferences-system-notifications-symbolic', icon_size: 16}),
-        });
-        notificationsButton.connect('clicked', () => this._openNotifications());
         header.add_child(this._bigTime);
         header.add_child(this._dateLabel);
-        header.add_child(notificationsButton);
         this._header = header;
 
         const body = new St.BoxLayout({style_class: 'notch-body'});
@@ -609,11 +602,6 @@ const NotchIsland = GObject.registerClass({
         });
     }
 
-    _openNotifications() {
-        this._setMode(this._hasAlert ? 'alert' : 'compact');
-        Main.panel.statusArea.dateMenu?.menu.open();
-    }
-
     _clearTimeout(fieldName) {
         if (this[fieldName]) {
             GLib.source_remove(this[fieldName]);
@@ -648,10 +636,10 @@ export default class NotchIslandExtension extends Extension {
 
         this._transientTimeoutIds = new Set();
         this._feed = new NotificationFeed({
-            onChanged: () => this._notch.setNotifications(this._feed.notifications, this._feed.unreadCount),
+            onChanged: () => this._syncNotifications(),
             onArrived: notification => this._onNotificationArrived(notification),
         });
-        this._notch.setNotifications(this._feed.notifications, this._feed.unreadCount);
+        this._syncNotifications();
         this._notch.connectObject(
             'expanded', () => this._feed.acknowledgeAll(),
             'clear-notifications', () => this._feed.clearAll(),
@@ -664,6 +652,10 @@ export default class NotchIslandExtension extends Extension {
                 Main.messageTray.bannerBlocked = true;
         }, this);
 
+        this._notificationCentre = new NotificationCentre(notification => this._notch.notificationRowOf(notification));
+        this._notificationCentre.connectObject('clear-notifications', () => this._feed.clearAll(), this);
+        this._notificationCentre.setNotifications(this._feed.notifications);
+        this._notch.addHeaderMenu(this._notificationCentre);
         this._clipboardHistory = new ClipboardHistory();
         this._notch.addHeaderMenu(this._clipboardHistory);
         this._controlCentre = new ControlCentre(`${this.path}/icons/control-centre-symbolic.svg`);
@@ -675,6 +667,8 @@ export default class NotchIslandExtension extends Extension {
         this._controlCentre = null;
         this._clipboardHistory.destroy();
         this._clipboardHistory = null;
+        this._notificationCentre.destroy();
+        this._notificationCentre = null;
         this._dateMenu.menu.disconnectObject(this);
         Main.messageTray.bannerBlocked = false;
         for (const timeoutId of this._transientTimeoutIds)
@@ -693,6 +687,11 @@ export default class NotchIslandExtension extends Extension {
         this._notch.destroy();
         this._notch = null;
         this._lastStatusById = null;
+    }
+
+    _syncNotifications() {
+        this._notch.setNotifications(this._feed.notifications, this._feed.unreadCount);
+        this._notificationCentre?.setNotifications(this._feed.notifications);
     }
 
     _onStatusChanged({available, sessions, usage}) {

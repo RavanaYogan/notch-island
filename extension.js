@@ -14,15 +14,16 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ClipboardHistory} from './clipboard.js';
 import {NotificationCentre} from './notificationCentre.js';
 import {ControlCentre} from './controlCentre.js';
+import {AccentStyle, NotchCustomise} from './customise.js';
 import {MediaView} from './mediaPlayer.js';
 import {NotificationFeed} from './notifications.js';
+import {NotchSettings, PANEL_WIDTHS, PILL_WIDTHS} from './settings.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
 
-const COMPACT_WIDTH = 190;
 const EQUALIZER_GAP = 10;
+const PILL_PADDING = 16;
 const ALERT_WIDTH = 420;
 const ALERT_HEIGHT = 60;
-const EXPANDED_WIDTH = 640;
 const RESIZE_MS = 260;
 const FADE_MS = 160;
 const EXPAND_DELAY_MS = 150;
@@ -123,7 +124,7 @@ function dotOf(state) {
 const NotchIsland = GObject.registerClass({
     Signals: {'expanded': {}, 'clear-notifications': {}},
 }, class NotchIsland extends St.Widget {
-    _init() {
+    _init(settings) {
         super._init({
             style_class: 'notch-island',
             reactive: true,
@@ -131,6 +132,8 @@ const NotchIsland = GObject.registerClass({
             clip_to_allocation: true,
             layout_manager: new Clutter.BinLayout(),
         });
+        this._settings = settings;
+        this._sessions = [];
         this._mode = 'compact';
         this._hasAlert = false;
         this._headerMenus = [];
@@ -149,7 +152,9 @@ const NotchIsland = GObject.registerClass({
         this._buildAlert();
         this._buildExpanded();
         this._interfaceSettings.connectObject('changed::color-scheme', () => this._syncPanelStyle(), this);
+        this._settings.connectObject('changed', (_settings, key) => this._onSettingChanged(key), this);
         this._syncPanelStyle();
+        this._applyMediaFeatures();
 
         this._wallClock = new GnomeDesktop.WallClock({time_only: true});
         this._clockChangedId = this._wallClock.connect('notify::clock', () => this._updateClock());
@@ -169,6 +174,7 @@ const NotchIsland = GObject.registerClass({
     }
 
     setSessions(sessions) {
+        this._sessions = sessions;
         this._sessionsBox.destroy_all_children();
         if (sessions.length === 0)
             this._sessionsBox.add_child(new St.Label({style_class: 'notch-empty', text: 'No AI sessions'}));
@@ -188,7 +194,7 @@ const NotchIsland = GObject.registerClass({
             }));
             this._sessionsBox.add_child(row);
         }
-        const states = sessions.map(session => stateOf(session.status));
+        const states = this._settings.get('aiStatus') ? sessions.map(session => stateOf(session.status)) : [];
         this._setSummaryDot(['waiting', 'busy'].find(state => states.includes(state)));
         if (this._mode === 'expanded')
             this._resize();
@@ -322,7 +328,7 @@ const NotchIsland = GObject.registerClass({
         this._expandedBox = new St.BoxLayout({
             style_class: 'notch-expanded',
             vertical: true,
-            width: EXPANDED_WIDTH,
+            width: PANEL_WIDTHS[this._settings.get('panelWidth')],
             x_align: Clutter.ActorAlign.START,
             y_align: Clutter.ActorAlign.START,
             visible: false,
@@ -432,6 +438,10 @@ const NotchIsland = GObject.registerClass({
         };
         this._compactBox.connect('notify::width', placeEqualizer);
         equalizer.connect('notify::width', placeEqualizer);
+        // The closed pill grows when the time, badge and equaliser need more room than the chosen size.
+        for (const sizeSignal of ['notify::width', 'notify::visible'])
+            equalizer.connect(sizeSignal, () => this._resizeIfCompact());
+        this._compactBox.connect('notify::width', () => this._resizeIfCompact());
         this._compactOverlay.add_child(equalizer);
         this.add_child(this._compactOverlay);
         this._compactBox.bind_property('opacity', this._compactOverlay, 'opacity', GObject.BindingFlags.SYNC_CREATE);
@@ -526,16 +536,18 @@ const NotchIsland = GObject.registerClass({
 
     // Machines without the AI agent tools never see these sections, and nothing is spawned for them.
     _syncAiSections() {
-        const showsUsage = this._hasStatusFile || this._cliPath !== null;
-        this._sessionsTitle.visible = this._hasStatusFile;
-        this._sessionsBox.visible = this._hasStatusFile;
+        const isEnabled = this._settings.get('aiStatus');
+        const showsSessions = isEnabled && this._hasStatusFile;
+        const showsUsage = isEnabled && (this._hasStatusFile || this._cliPath !== null);
+        this._sessionsTitle.visible = showsSessions;
+        this._sessionsBox.visible = showsSessions;
         this._usageTitle.visible = showsUsage;
         this._usageBox.visible = showsUsage;
     }
 
     _refreshUsageIfStale() {
         const ageSeconds = Date.now() / 1000 - (this._usage?.updated_at ?? 0);
-        if (!this._cliPath || this._isFetchingUsage || ageSeconds < USAGE_MAX_AGE_SECONDS)
+        if (!this._settings.get('aiStatus') || !this._cliPath || this._isFetchingUsage || ageSeconds < USAGE_MAX_AGE_SECONDS)
             return;
         this._isFetchingUsage = true;
         this.setUsage(this._usage);
@@ -610,11 +622,50 @@ const NotchIsland = GObject.registerClass({
     _sizeOf(mode) {
         const panelHeight = Main.panel.height;
         if (mode === 'compact')
-            return [COMPACT_WIDTH, panelHeight];
+            return [this._pillWidth(), panelHeight];
         if (mode === 'alert')
             return [ALERT_WIDTH, Math.max(ALERT_HEIGHT, panelHeight)];
-        const [, naturalHeight] = this._expandedBox.get_preferred_height(EXPANDED_WIDTH);
-        return [EXPANDED_WIDTH, Math.ceil(naturalHeight)];
+        const panelWidth = PANEL_WIDTHS[this._settings.get('panelWidth')];
+        const [, naturalHeight] = this._expandedBox.get_preferred_height(panelWidth);
+        return [panelWidth, Math.ceil(naturalHeight)];
+    }
+
+    _pillWidth() {
+        const [, contentWidth] = this._compactBox.get_preferred_width(-1);
+        const equalizer = this._mediaView.equalizer;
+        const equalizerSpace = equalizer.visible ? 2 * (EQUALIZER_GAP + equalizer.get_preferred_width(-1)[1]) : 0;
+        return Math.max(PILL_WIDTHS[this._settings.get('pillSize')], Math.ceil(contentWidth + equalizerSpace + 2 * PILL_PADDING));
+    }
+
+    _resizeIfCompact() {
+        if (this._mode === 'compact')
+            this._resize();
+    }
+
+    _onSettingChanged(key) {
+        if (key === 'panelStyle') {
+            this._syncPanelStyle();
+        } else if (key === 'pillSize') {
+            this._resizeIfCompact();
+        } else if (key === 'panelWidth') {
+            this._expandedBox.width = PANEL_WIDTHS[this._settings.get('panelWidth')];
+            if (this._mode === 'expanded')
+                this._resize();
+        } else if (key === 'aiStatus') {
+            this._syncAiSections();
+            this.setSessions(this._sessions);
+            this._refreshUsageIfStale();
+        } else if (['lyrics', 'particles', 'equalizer'].includes(key)) {
+            this._applyMediaFeatures();
+        }
+    }
+
+    _applyMediaFeatures() {
+        this._mediaView.setFeatures({
+            lyrics: this._settings.get('lyrics'),
+            particles: this._settings.get('particles'),
+            equalizer: this._settings.get('equalizer'),
+        });
     }
 
     _setMode(mode) {
@@ -687,7 +738,9 @@ const NotchIsland = GObject.registerClass({
 
     // In light mode the open home panel turns white; the closed pill, alerts and the media card stay black.
     _syncPanelStyle() {
-        const isLightMode = this._interfaceSettings.get_string('color-scheme') !== 'prefer-dark';
+        const panelStyle = this._settings.get('panelStyle');
+        const isLightMode = panelStyle === 'light' ||
+            (panelStyle === 'system' && this._interfaceSettings.get_string('color-scheme') !== 'prefer-dark');
         const showsHome = this._mode === 'expanded' && !this._mediaButton.checked;
         if (isLightMode && showsHome)
             this.add_style_class_name('notch-light');
@@ -697,6 +750,7 @@ const NotchIsland = GObject.registerClass({
 
     _onDestroy() {
         this._interfaceSettings.disconnectObject(this);
+        this._settings.disconnectObject(this);
         this._usageCancellable.cancel();
         this._clearTimeout('_alertTimeoutId');
         this._clearTimeout('_hoverTimeoutId');
@@ -709,7 +763,9 @@ const NotchIsland = GObject.registerClass({
 export default class NotchIslandExtension extends Extension {
     enable() {
         this._lastStatusById = new Map();
-        this._notch = new NotchIsland();
+        this._settings = new NotchSettings();
+        this._accentStyle = new AccentStyle(this._settings, `${this.path}/stylesheet.css`);
+        this._notch = new NotchIsland(this._settings);
         Main.layoutManager.addChrome(this._notch, {affectsInputRegion: true, trackFullscreen: true});
         this._notch.placeNow();
 
@@ -732,11 +788,16 @@ export default class NotchIslandExtension extends Extension {
             'clear-notifications', () => this._feed.clearAll(),
             this);
 
-        // The notch replaces GNOME's banners; the panel unblocks them whenever the date menu closes, so block again.
-        Main.messageTray.bannerBlocked = true;
+        // The notch replaces GNOME's banners while its pop-ups are on; the panel unblocks banners whenever the date
+        // menu closes, so the choice is applied again.
+        this._syncBanners();
         this._dateMenu.menu.connectObject('open-state-changed', (_menu, isOpen) => {
             if (!isOpen)
-                Main.messageTray.bannerBlocked = true;
+                this._syncBanners();
+        }, this);
+        this._settings.connectObject('changed', (_settings, key) => {
+            if (key === 'alerts')
+                this._syncBanners();
         }, this);
 
         this._notificationCentre = new NotificationCentre(notification => this._notch.notificationRowOf(notification),
@@ -747,6 +808,8 @@ export default class NotchIslandExtension extends Extension {
         this._notch.addMediaButton();
         this._clipboardHistory = new ClipboardHistory();
         this._notch.addHeaderMenu(this._clipboardHistory);
+        this._customise = new NotchCustomise(this._settings, `${this.path}/icons/customise-symbolic.svg`);
+        this._notch.addHeaderMenu(this._customise);
         this._controlCentre = new ControlCentre(`${this.path}/icons/control-centre-symbolic.svg`);
         this._notch.addHeaderMenu(this._controlCentre);
     }
@@ -754,6 +817,9 @@ export default class NotchIslandExtension extends Extension {
     disable() {
         this._controlCentre.destroy();
         this._controlCentre = null;
+        this._customise.destroy();
+        this._customise = null;
+        this._settings.disconnectObject(this);
         this._clipboardHistory.destroy();
         this._clipboardHistory = null;
         this._notificationCentre.destroy();
@@ -775,7 +841,14 @@ export default class NotchIslandExtension extends Extension {
         Main.layoutManager.removeChrome(this._notch);
         this._notch.destroy();
         this._notch = null;
+        this._accentStyle.destroy();
+        this._accentStyle = null;
+        this._settings = null;
         this._lastStatusById = null;
+    }
+
+    _syncBanners() {
+        Main.messageTray.bannerBlocked = this._settings.get('alerts');
     }
 
     _syncNotifications() {
@@ -789,7 +862,7 @@ export default class NotchIslandExtension extends Extension {
         for (const session of sessions) {
             const previousState = stateOf(this._lastStatusById.get(session.id));
             const currentState = stateOf(session.status);
-            if (!this._lastStatusById.has(session.id) || previousState === currentState)
+            if (!this._lastStatusById.has(session.id) || previousState === currentState || !this._settings.get('aiStatus'))
                 continue;
             if (currentState === 'waiting') {
                 this._notch.showAlert({
@@ -814,6 +887,8 @@ export default class NotchIslandExtension extends Extension {
     }
 
     _onNotificationArrived(notification) {
+        if (!this._settings.get('alerts'))
+            return;
         const isCritical = notification.urgency === MessageTray.Urgency.CRITICAL;
         const seconds = isCritical ? CRITICAL_ALERT_SECONDS : NOTIFICATION_ALERT_SECONDS;
         const title = plainTextOf(notification.title) || notification.source?.title || 'Notification';

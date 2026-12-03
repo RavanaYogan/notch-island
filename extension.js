@@ -14,6 +14,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ClipboardHistory} from './clipboard.js';
 import {NotificationCentre} from './notificationCentre.js';
 import {ControlCentre} from './controlCentre.js';
+import {MediaView} from './mediaPlayer.js';
 import {NotificationFeed} from './notifications.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
 
@@ -331,7 +332,19 @@ const NotchIsland = GObject.registerClass({
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        header.add_child(this._bigTime);
+        // Clicking the time in the media card leads back to the notch home.
+        this._homeButton = new St.Button({
+            style_class: 'notch-home-button',
+            accessible_name: 'Home',
+            can_focus: true,
+            reactive: false,
+            y_align: Clutter.ActorAlign.CENTER,
+            child: this._bigTime,
+        });
+        this._homeButton.connect('clicked', () => {
+            this._mediaButton.checked = false;
+        });
+        header.add_child(this._homeButton);
         header.add_child(this._dateLabel);
         this._header = header;
 
@@ -372,12 +385,49 @@ const NotchIsland = GObject.registerClass({
         this._clearButton.connect('clicked', () => this.emit('clear-notifications'));
         notificationsHeader.add_child(this._clearButton);
         this._notificationsBox = new St.BoxLayout({style_class: 'notch-notifications', vertical: true});
+        this._overviewBox = new St.BoxLayout({style_class: 'notch-overview', vertical: true});
+        this._overviewBox.add_child(body);
+        this._overviewBox.add_child(notificationsHeader);
+        this._overviewBox.add_child(this._notificationsBox);
+
+        this._mediaView = new MediaView();
+        this._mediaView.visible = false;
+        this._mediaButton = new St.Button({
+            style_class: 'notch-cc-button',
+            accessible_name: 'Media',
+            can_focus: true,
+            toggle_mode: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({style_class: 'notch-cc-button-icon', icon_name: 'audio-x-generic-symbolic', icon_size: 16}),
+        });
+        this._mediaButton.connect('notify::checked', () => {
+            this._syncMediaView();
+            if (this._mode === 'expanded')
+                this._resize();
+        });
 
         this._expandedBox.add_child(header);
-        this._expandedBox.add_child(body);
-        this._expandedBox.add_child(notificationsHeader);
-        this._expandedBox.add_child(this._notificationsBox);
+        this._expandedBox.add_child(this._overviewBox);
+        this._expandedBox.add_child(this._mediaView);
         this.add_child(this._expandedBox);
+        // The blurred cover sits under every box and fades in with the expanded panel.
+        this.insert_child_at_index(this._mediaView.backdrop, 0);
+        this._expandedBox.bind_property('opacity', this._mediaView.backdrop, 'opacity', GObject.BindingFlags.SYNC_CREATE);
+    }
+
+    addMediaButton() {
+        this._header.add_child(this._mediaButton);
+    }
+
+    // The music button swaps the calendar, stats and notifications for the media card until it is clicked again.
+    _syncMediaView() {
+        const showsMedia = this._mediaButton.checked;
+        const isMediaOnScreen = showsMedia && this._mode === 'expanded';
+        this._overviewBox.visible = !showsMedia;
+        this._mediaView.visible = showsMedia;
+        this._homeButton.reactive = showsMedia;
+        this._mediaView.backdrop.visible = isMediaOnScreen;
+        this._mediaView.setActive(isMediaOnScreen);
     }
 
     // Header icons with a dropdown share one menu manager, and every popup lines up with the header's right edge.
@@ -571,6 +621,7 @@ const NotchIsland = GObject.registerClass({
         } else {
             this._clearTimeout('_statsTimeoutId');
         }
+        this._syncMediaView();
         this._resize();
     }
 
@@ -652,10 +703,12 @@ export default class NotchIslandExtension extends Extension {
                 Main.messageTray.bannerBlocked = true;
         }, this);
 
-        this._notificationCentre = new NotificationCentre(notification => this._notch.notificationRowOf(notification));
+        this._notificationCentre = new NotificationCentre(notification => this._notch.notificationRowOf(notification),
+            `${this.path}/icons/notifications-symbolic.svg`);
         this._notificationCentre.connectObject('clear-notifications', () => this._feed.clearAll(), this);
         this._notificationCentre.setNotifications(this._feed.notifications);
         this._notch.addHeaderMenu(this._notificationCentre);
+        this._notch.addMediaButton();
         this._clipboardHistory = new ClipboardHistory();
         this._notch.addHeaderMenu(this._clipboardHistory);
         this._controlCentre = new ControlCentre(`${this.path}/icons/control-centre-symbolic.svg`);

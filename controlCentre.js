@@ -20,7 +20,7 @@ const BRIGHTNESS_STEP = 0.1;
 const VOLUME_STEP = 0.05;
 const SETTINGS_APP_ID = 'org.gnome.Settings.desktop';
 
-function clampLevel(level) {
+export function clampLevel(level) {
     return Math.min(Math.max(level, 0), 1);
 }
 
@@ -34,7 +34,7 @@ function wifiSignalIconOf(strength) {
     return strength > 5 ? 'network-wireless-signal-weak-symbolic' : 'network-wireless-signal-none-symbolic';
 }
 
-function volumeIconOf(level) {
+export function volumeIconOf(level) {
     if (level <= 0)
         return 'audio-volume-muted-symbolic';
     if (level < 0.34)
@@ -285,8 +285,6 @@ class ControlCentre extends PanelMenu.Button {
         let wifiIcon = 'network-wireless-offline-symbolic';
         if (!this._client) {
             wifiStatus = 'Unavailable';
-        } else if (wifiDevices.length === 0) {
-            wifiStatus = 'No adapter';
         } else if (!isWifiEnabled) {
             wifiStatus = 'Off';
             wifiIcon = 'network-wireless-disabled-symbolic';
@@ -297,19 +295,19 @@ class ControlCentre extends PanelMenu.Button {
         this._wifiTile.subtitle.text = wifiStatus;
         this._wifiTile.icon.icon_name = wifiIcon;
         this._wifiTile.button.checked = isWifiEnabled && wifiDevices.length > 0;
-        this._wifiTile.button.reactive = wifiDevices.length > 0;
+        // A tile for hardware the machine does not have would only be a dead button.
+        this._wifiTile.button.visible = !this._client || wifiDevices.length > 0;
 
         const ethernetDevice = ethernetDevices.find(isActivated);
         let ethernetStatus = 'Disconnected';
         if (!this._client)
             ethernetStatus = 'Unavailable';
-        else if (ethernetDevices.length === 0)
-            ethernetStatus = 'No adapter';
         else if (ethernetDevice)
             ethernetStatus = 'Connected';
         this._ethernetTile.subtitle.text = ethernetStatus;
         this._ethernetTile.icon.icon_name = ethernetDevice ? 'network-wired-symbolic' : 'network-wired-disconnected-symbolic';
         this._ethernetTile.button.checked = ethernetDevice !== undefined;
+        this._ethernetTile.button.visible = !this._client || ethernetDevices.length > 0;
     }
 
     _syncDarkMode() {

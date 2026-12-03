@@ -8,7 +8,14 @@ import St from 'gi://St';
 
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
+import {croppedPixbufOf, paintSurface, surfaceFromPixbuf, traceRoundedRectangle} from './drawing.js';
+
+Gio._promisify(GdkPixbuf.Pixbuf, 'new_from_stream_at_scale_async', 'new_from_stream_finish');
+
 const MAX_UNPINNED_ITEMS = 20;
+const THUMBNAIL_WIDTH = 128;
+const THUMBNAIL_HEIGHT = 88;
+const THUMBNAIL_RADIUS = 8;
 const PREVIEW_LENGTH = 200;
 const SECRET_MIME_TYPE = 'x-kde-passwordManagerHint';
 const LINK_PATTERN = /^(https?:\/\/|www\.)\S+$/i;
@@ -54,6 +61,7 @@ class ClipboardHistory extends PanelMenu.Button {
         this._items = [];
         this._readSerial = 0;
         this._activeKind = 'text';
+        this._cancellable = new Gio.Cancellable();
         this._imageDirectory = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'notch-island-clipboard']);
         GLib.mkdir_with_parents(this._imageDirectory, 0o700);
 
@@ -145,7 +153,28 @@ class ClipboardHistory extends PanelMenu.Button {
             return;
         }
         const [, width, height] = GdkPixbuf.Pixbuf.get_file_info(path);
-        this._pushItem({kind: 'image', path, mimeType, checksum, width, height, pinned: false});
+        const item = {kind: 'image', path, mimeType, checksum, width, height, pinned: false, thumbnail: null};
+        this._pushItem(item);
+        this._loadThumbnail(item, bytes).catch(thumbnailError => {
+            if (!thumbnailError.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                console.warn(`Notch Island: making a thumbnail of ${path} failed: ${thumbnailError.message}`);
+        });
+    }
+
+    // Rows draw a small private thumbnail; a CSS background image would keep the full-size picture cached in the shell forever.
+    async _loadThumbnail(item, bytes) {
+        const decodeScale = item.width > 0 && item.height > 0
+            ? Math.min(Math.max(THUMBNAIL_WIDTH / item.width, THUMBNAIL_HEIGHT / item.height), 1)
+            : 0;
+        const decodeWidth = decodeScale ? Math.ceil(item.width * decodeScale) : THUMBNAIL_WIDTH * 2;
+        const decodeHeight = decodeScale ? Math.ceil(item.height * decodeScale) : THUMBNAIL_HEIGHT * 2;
+        const pixbuf = await GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(
+            Gio.MemoryInputStream.new_from_bytes(bytes), decodeWidth, decodeHeight, decodeScale === 0, this._cancellable);
+        if (!this._items.includes(item))
+            return;
+        item.thumbnail = surfaceFromPixbuf(croppedPixbufOf(pixbuf, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT));
+        if (this.menu.isOpen)
+            this._render();
     }
 
     _pushItem(item) {
@@ -163,6 +192,7 @@ class ClipboardHistory extends PanelMenu.Button {
 
     _removeItem(item) {
         this._items = this._items.filter(otherItem => otherItem !== item);
+        item.thumbnail = null;
         if (item.path)
             deleteImageFile(item.path);
     }
@@ -210,10 +240,9 @@ class ClipboardHistory extends PanelMenu.Button {
     _rowOf(item) {
         const preview = new St.BoxLayout({style_class: 'notch-clip-preview', x_expand: true, x_align: Clutter.ActorAlign.START});
         if (item.kind === 'image') {
-            preview.add_child(new St.Widget({
-                style_class: 'notch-clip-thumbnail',
-                style: `background-image: url("${item.path}");`,
-            }));
+            const thumbnail = new St.DrawingArea({style_class: 'notch-clip-thumbnail'});
+            thumbnail.connect('repaint', area => this._paintThumbnail(area, item));
+            preview.add_child(thumbnail);
         } else if (item.kind === 'link') {
             preview.add_child(new St.Icon({icon_name: 'insert-link-symbolic', icon_size: 14, y_align: Clutter.ActorAlign.CENTER}));
         }
@@ -246,7 +275,22 @@ class ClipboardHistory extends PanelMenu.Button {
         return row;
     }
 
+    _paintThumbnail(area, item) {
+        const cr = area.get_context();
+        const [width, height] = area.get_surface_size();
+        traceRoundedRectangle(cr, width, height, THUMBNAIL_RADIUS, THUMBNAIL_RADIUS);
+        cr.clip();
+        if (item.thumbnail) {
+            paintSurface(cr, item.thumbnail, width, height);
+        } else {
+            cr.setSourceRGBA(1, 1, 1, 0.12);
+            cr.paint();
+        }
+        cr.$dispose();
+    }
+
     _onDestroy() {
+        this._cancellable.cancel();
         this._readSerial++;
         global.display.get_selection().disconnectObject(this);
         for (const item of this._items)

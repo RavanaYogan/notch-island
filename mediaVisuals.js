@@ -20,6 +20,8 @@ const TITLE_NOISE = /\s*[([][^)\]]*(official|video|audio|lyric|visuali[sz]er|rem
 const FEATURING = /\s+(ft\.?|feat\.?|featuring)\s+.*$/i;
 const PARTICLE_MIN_MS = 5000;
 const PARTICLE_MAX_MS = 9000;
+// Fields shorter than this, such as the settings preview, scale the rise down so dots stay in view.
+const FULL_RISE_HEIGHT = 120;
 const EQUALIZER_BAR_COUNT = 4;
 const EQUALIZER_STEP_MS = 450;
 const EQUALIZER_MIN_SCALE = 0.2;
@@ -119,9 +121,16 @@ class ParticleField extends St.Widget {
     _init() {
         super._init({x_expand: true, y_expand: true, clip_to_allocation: true, visible: false});
         this._isRunning = false;
+        this._launchIdleId = 0;
         this._tint = null;
         this._dots = [];
         this.setLook(DEFAULT_PARTICLE_LOOK);
+        this.connect('notify::mapped', () => {
+            if (this.mapped)
+                this._scheduleLaunch();
+            else
+                this._haltDots();
+        });
         this.connect('destroy', () => this.stop());
     }
 
@@ -146,19 +155,39 @@ class ParticleField extends St.Widget {
     setTint(tint) {
         this._tint = tint;
         for (const dot of this._dots)
-            dot.style = `background-color: rgb(${rgbTextOf(tint)});`;
+            dot.style = tint ? `background-color: rgb(${rgbTextOf(tint)});` : null;
     }
 
     start() {
         if (this._isRunning)
             return;
         this._isRunning = true;
-        for (const dot of this._dots)
-            this._launch(dot, randomBetween(0, PARTICLE_MAX_MS * this._speed));
+        this._scheduleLaunch();
     }
 
     stop() {
         this._isRunning = false;
+        if (this._launchIdleId) {
+            GLib.source_remove(this._launchIdleId);
+            this._launchIdleId = 0;
+        }
+        this._haltDots();
+    }
+
+    // GNOME finishes eases on hidden actors at once, so dots launched off screen would relaunch each other
+    // endlessly. They start only once the field is on screen; its dots are shown a moment after it.
+    _scheduleLaunch() {
+        if (this._launchIdleId || !this._isRunning || !this.mapped)
+            return;
+        this._launchIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._launchIdleId = 0;
+            for (const dot of this._dots)
+                this._launch(dot, randomBetween(0, PARTICLE_MAX_MS * this._speed));
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _haltDots() {
         for (const dot of this._dots) {
             dot.remove_all_transitions();
             dot.opacity = 0;
@@ -166,7 +195,7 @@ class ParticleField extends St.Widget {
     }
 
     _launch(dot, delay = 0) {
-        if (!this._isRunning)
+        if (!this._isRunning || !dot.mapped)
             return;
         const duration = randomBetween(PARTICLE_MIN_MS, PARTICLE_MAX_MS) * this._speed;
         const startX = randomBetween(0, this.width);
@@ -175,7 +204,7 @@ class ParticleField extends St.Widget {
         dot.set({translation_x: startX, translation_y: startY, opacity: 0});
         dot.ease({
             translation_x: startX + randomBetween(-16, 16),
-            translation_y: startY - randomBetween(25, 60),
+            translation_y: startY - randomBetween(25, 60) * Math.min(1, this.height / FULL_RISE_HEIGHT),
             delay,
             duration,
             mode: Clutter.AnimationMode.LINEAR,

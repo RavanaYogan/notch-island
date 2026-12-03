@@ -367,10 +367,15 @@ const NotchIsland = GObject.registerClass({
         side.add_child(this._sessionsTitle);
         this._sessionsBox = new St.BoxLayout({style_class: 'notch-sessions', vertical: true});
         side.add_child(this._sessionsBox);
+        // Thin lines part the side sections; each shows only when there is a section above it.
+        this._usageSeparator = new St.Widget({style_class: 'notch-separator', x_expand: true});
+        side.add_child(this._usageSeparator);
         this._usageTitle = new St.Label({style_class: 'notch-section-title', text: 'AI USAGE'});
         side.add_child(this._usageTitle);
         this._usageBox = new St.BoxLayout({style_class: 'notch-usage', vertical: true});
         side.add_child(this._usageBox);
+        this._systemSeparator = new St.Widget({style_class: 'notch-separator', x_expand: true});
+        side.add_child(this._systemSeparator);
         this._syncAiSections();
         side.add_child(new St.Label({style_class: 'notch-section-title', text: 'SYSTEM'}));
         this._cpuBar = this._buildBarRow(side, 'CPU');
@@ -413,6 +418,10 @@ const NotchIsland = GObject.registerClass({
         });
         this._customiseView = new CustomiseView(this._settings);
         this._customiseView.visible = false;
+        this._customiseView.connect('layout-changed', () => {
+            if (this._mode === 'expanded')
+                this._resize();
+        });
         this._customiseButton = new St.Button({
             style_class: 'notch-cc-button',
             accessible_name: 'Customise',
@@ -470,6 +479,7 @@ const NotchIsland = GObject.registerClass({
 
     addCustomiseButton(iconPath) {
         this._customiseButton.child = new St.Icon({style_class: 'notch-cc-button-icon', gicon: Gio.icon_new_for_string(iconPath), icon_size: 16});
+        this._header.add_child(this._customiseView.resetButton);
         this._header.add_child(this._customiseButton);
     }
 
@@ -482,6 +492,7 @@ const NotchIsland = GObject.registerClass({
         this._overviewBox.visible = !showsMedia && !showsCustomise;
         this._mediaView.visible = showsMedia;
         this._customiseView.visible = showsCustomise;
+        this._customiseView.resetButton.visible = showsCustomise;
         this._homeButton.reactive = showsMedia || showsCustomise;
         this._mediaView.backdrop.visible = isMediaOnScreen;
         this._mediaView.particles.visible = isMediaOnScreen;
@@ -568,6 +579,8 @@ const NotchIsland = GObject.registerClass({
         this._sessionsBox.visible = showsSessions;
         this._usageTitle.visible = showsUsage;
         this._usageBox.visible = showsUsage;
+        this._usageSeparator.visible = showsSessions && showsUsage;
+        this._systemSeparator.visible = showsSessions || showsUsage;
     }
 
     _refreshUsageIfStale() {

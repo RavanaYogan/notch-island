@@ -272,6 +272,7 @@ export const CustomiseView = GObject.registerClass({
             () => this._interfaceSettings.get_string(CLOCK_FORMAT_KEY) === '24h',
             isOn => this._interfaceSettings.set_string(CLOCK_FORMAT_KEY, isOn ? '24h' : '12h')));
         section.add_child(this._settingSwitchRowOf('alerts', 'Notification pop-ups', 'Off: GNOME banners return'));
+        section.add_child(this._settingSwitchRowOf('osd', 'Volume & brightness', 'Off: GNOME pop-ups return'));
         return section;
     }
 

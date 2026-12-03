@@ -82,6 +82,10 @@ const POSITION_POLL_MS = 1000;
 const LYRIC_TICK_MS = 250;
 const LYRIC_LEAD_MICROSECONDS = 200000;
 const LYRIC_SLIDE_MS = 220;
+const SWIPE_THRESHOLD = 4;
+const SWIPE_RESET_MS = 400;
+const SWITCH_SLIDE_DISTANCE = 40;
+const SWITCH_SLIDE_MS = 240;
 
 function isCancelled(error) {
     return error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED) ?? false;
@@ -137,6 +141,7 @@ class MprisPlayer {
         this.length = 0;
         this.status = 'Stopped';
         this.lastPlayedAt = 0;
+        this.startedPlayingAt = 0;
         this._onChanged = onChanged;
         this._cancellable = new Gio.Cancellable();
         this._connect().catch(connectError => warnUnlessCancelled(`connecting to ${busName}`, connectError));
@@ -184,9 +189,12 @@ class MprisPlayer {
         this.artUrl = typeof metadata['mpris:artUrl'] === 'string' ? metadata['mpris:artUrl'] : '';
         this.trackId = typeof metadata['mpris:trackid'] === 'string' ? metadata['mpris:trackid'] : null;
         this.length = Number(metadata['mpris:length']) || 0;
+        const wasPlaying = this.status === 'Playing';
         this.status = this._playerProxy.PlaybackStatus ?? 'Stopped';
         if (this.status === 'Playing')
             this.lastPlayedAt = GLib.get_monotonic_time();
+        if (this.status === 'Playing' && !wasPlaying)
+            this.startedPlayingAt = this.lastPlayedAt;
         this._onChanged();
     }
 
@@ -248,8 +256,13 @@ class MediaPlayers {
         this._watch().catch(watchError => warnUnlessCancelled('watching media players', watchError));
     }
 
+    // Players with a track, in the order they appeared, so swiping always walks them the same way.
+    get players() {
+        return [...this._players.values()].filter(player => player.title);
+    }
+
     get activePlayer() {
-        const players = [...this._players.values()].filter(player => player.title);
+        const players = this.players;
         players.sort((first, second) =>
             (second.status === 'Playing') - (first.status === 'Playing') || second.lastPlayedAt - first.lastPlayedAt);
         return players[0] ?? null;
@@ -304,8 +317,13 @@ export const MediaView = GObject.registerClass({
     Signals: {'layout-changed': {}},
 }, class MediaView extends St.BoxLayout {
     _init() {
-        super._init({style_class: 'notch-media', vertical: true, x_expand: true});
+        super._init({style_class: 'notch-media', vertical: true, x_expand: true, reactive: true});
         this._player = null;
+        this._chosenPlayer = null;
+        this._chosenAt = 0;
+        this._swipeDelta = 0;
+        this._isSwipeUsed = false;
+        this._swipeResetId = 0;
         this._position = 0;
         this._positionTime = 0;
         this._isActive = false;
@@ -341,6 +359,9 @@ export const MediaView = GObject.registerClass({
         this._progress.connect('button-press-event', (_actor, event) => this._seekToPointer(event));
         this.add_child(this._progress);
         this.add_child(this._buildBottomRow());
+        this._playerTabs = new St.BoxLayout({style_class: 'notch-media-players', x_align: Clutter.ActorAlign.CENTER, visible: false});
+        this.add_child(this._playerTabs);
+        this.connect('scroll-event', (_actor, event) => this._onScroll(event));
 
         this._players = new MediaPlayers(() => this._sync());
         this._mixer = getMixerControl();
@@ -479,8 +500,16 @@ export const MediaView = GObject.registerClass({
         return row;
     }
 
+    // A player picked by swiping stays on the card until another player starts playing.
     _sync() {
-        const player = this._players.activePlayer;
+        const players = this._players.players;
+        const chosen = this._chosenPlayer;
+        const keepsChoice = chosen !== null && players.includes(chosen) &&
+            !players.some(other => other !== chosen && other.startedPlayingAt > this._chosenAt);
+        if (!keepsChoice)
+            this._chosenPlayer = null;
+        const player = keepsChoice ? chosen : this._players.activePlayer;
+        this._syncPlayerTabs(players, player);
         if (player !== this._player) {
             this._player = player;
             this._position = 0;
@@ -513,6 +542,85 @@ export const MediaView = GObject.registerClass({
         this._syncParticles();
         this._requestLyrics();
         this._syncLyricTicking();
+    }
+
+    _syncPlayerTabs(players, shownPlayer) {
+        const wasVisible = this._playerTabs.visible;
+        this._playerTabs.destroy_all_children();
+        this._playerTabs.visible = players.length > 1;
+        for (const player of players) {
+            const tab = new St.Button({
+                style_class: 'notch-media-player-tab',
+                accessible_name: player.app?.get_name() ?? player.title,
+                can_focus: true,
+                checked: player === shownPlayer,
+                child: new St.Icon({gicon: player.app?.get_icon() ?? this._fallbackBadgeIcon, icon_size: 14}),
+            });
+            tab.connect('clicked', () => {
+                const currentIndex = this._players.players.indexOf(this._player);
+                if (player !== this._player)
+                    this._choosePlayer(player, this._players.players.indexOf(player) > currentIndex ? 1 : -1);
+            });
+            this._playerTabs.add_child(tab);
+        }
+        if (wasVisible !== this._playerTabs.visible)
+            this.emit('layout-changed');
+    }
+
+    _switchPlayer(step) {
+        const players = this._players.players;
+        if (players.length < 2)
+            return;
+        const index = players.indexOf(this._player);
+        this._choosePlayer(players[(index + step + players.length) % players.length], step);
+    }
+
+    _choosePlayer(player, step) {
+        this._chosenPlayer = player;
+        this._chosenAt = GLib.get_monotonic_time();
+        this._sync();
+        this.remove_all_transitions();
+        this.set({translation_x: SWITCH_SLIDE_DISTANCE * step, opacity: 0});
+        this.ease({translation_x: 0, opacity: 255, duration: SWITCH_SLIDE_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    }
+
+    // A sideways two-finger swipe, or a sideways wheel, moves to the next or previous player once per gesture.
+    _onScroll(event) {
+        // A touchpad swipe also arrives as emulated wheel clicks; only the smooth part counts.
+        if (event.is_pointer_emulated())
+            return Clutter.EVENT_STOP;
+        const direction = event.get_scroll_direction();
+        if (direction === Clutter.ScrollDirection.LEFT || direction === Clutter.ScrollDirection.RIGHT) {
+            this._switchPlayer(direction === Clutter.ScrollDirection.RIGHT ? 1 : -1);
+            return Clutter.EVENT_STOP;
+        }
+        if (direction !== Clutter.ScrollDirection.SMOOTH)
+            return Clutter.EVENT_PROPAGATE;
+        if (event.get_scroll_finish_flags() !== Clutter.ScrollFinishFlags.NONE) {
+            this._endSwipe();
+            return Clutter.EVENT_STOP;
+        }
+        const [deltaX, deltaY] = event.get_scroll_delta();
+        if (Math.abs(deltaX) <= Math.abs(deltaY))
+            return Clutter.EVENT_PROPAGATE;
+        this._swipeDelta += deltaX;
+        if (this._swipeResetId)
+            GLib.source_remove(this._swipeResetId);
+        this._swipeResetId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SWIPE_RESET_MS, () => {
+            this._swipeResetId = 0;
+            this._endSwipe();
+            return GLib.SOURCE_REMOVE;
+        });
+        if (!this._isSwipeUsed && Math.abs(this._swipeDelta) >= SWIPE_THRESHOLD) {
+            this._isSwipeUsed = true;
+            this._switchPlayer(Math.sign(this._swipeDelta));
+        }
+        return Clutter.EVENT_STOP;
+    }
+
+    _endSwipe() {
+        this._swipeDelta = 0;
+        this._isSwipeUsed = false;
     }
 
     _syncParticles() {
@@ -818,6 +926,9 @@ export const MediaView = GObject.registerClass({
     _onDestroy() {
         this._cancellable.cancel();
         this._lyricsCancellable?.cancel();
+        if (this._swipeResetId)
+            GLib.source_remove(this._swipeResetId);
+        this._swipeResetId = 0;
         this._coverSerial++;
         this._isActive = false;
         this._lyrics = null;

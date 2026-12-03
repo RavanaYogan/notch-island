@@ -14,6 +14,11 @@ Done by Malan Amirtha Yogan
   notifications (click to open the app, x to dismiss, Clear for all).
 - **Notifications**: the bell in the notch's hover panel opens a dropdown with every notification,
   newest first. Click one to open its app, x to dismiss it, or Clear all.
+- **Media player**: the music icon in the hover panel swaps the calendar, stats and notifications
+  for what is playing: song cover or video thumbnail, title, artist, previous, play/pause and next
+  (they jump 10 seconds on videos without a previous or next one), a progress bar you can click to
+  seek, and the sound slider. Click the time or the music icon to go back. Works
+  with any player that supports MPRIS (Spotify, Rhythmbox, VLC, browsers playing YouTube and more).
 - **Island alerts**: the notch pops open by itself for every new desktop notification, with the app
   icon, title, text and sound. Do Not Disturb and per-app notification settings are respected.
 - **Control Centre**: an icon next to the bell in the notch's hover panel opens a panel

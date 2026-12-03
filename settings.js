@@ -38,6 +38,7 @@ const SETTING_DEFAULTS = Object.freeze({
     equalizerSize: 'medium',
     equalizerSpeed: 'normal',
     alerts: true,
+    osd: true,
     aiStatus: true,
 });
 const ALLOWED_VALUES = Object.freeze({

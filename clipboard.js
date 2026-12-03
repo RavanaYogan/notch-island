@@ -19,6 +19,9 @@ const THUMBNAIL_RADIUS = 8;
 const PREVIEW_LENGTH = 200;
 const SECRET_MIME_TYPE = 'x-kde-passwordManagerHint';
 const LINK_PATTERN = /^(https?:\/\/|www\.)\S+$/i;
+// Terminals paste with Ctrl+Shift+V; everything else with Ctrl+V.
+const TERMINAL_PATTERN = /terminal|kgx|ptyxis|console|alacritty|kitty|konsole|tilix|wezterm|foot|xterm/i;
+const PASTE_DELAY_MS = 250;
 const IMAGE_EXTENSIONS = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp'};
 const TABS = [
     {kind: 'text', title: 'Text', emptyText: 'No copied text yet'},
@@ -61,11 +64,22 @@ class ClipboardHistory extends PanelMenu.Button {
         this._items = [];
         this._readSerial = 0;
         this._activeKind = 'text';
+        this._pasteTimeoutId = 0;
+        this._virtualKeyboard = null;
         this._cancellable = new Gio.Cancellable();
         this._imageDirectory = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'notch-island-clipboard']);
         GLib.mkdir_with_parents(this._imageDirectory, 0o700);
 
         const content = new St.BoxLayout({style_class: 'notch-clip', vertical: true});
+        this._searchEntry = new St.Entry({
+            style_class: 'notch-clip-search',
+            hint_text: 'Search copied items',
+            can_focus: true,
+            x_expand: true,
+            primary_icon: new St.Icon({icon_name: 'edit-find-symbolic', icon_size: 14}),
+        });
+        this._searchEntry.clutter_text.connect('text-changed', () => this._render());
+        content.add_child(this._searchEntry);
         content.add_child(this._buildTabs());
         this._listBox = new St.BoxLayout({style_class: 'notch-clip-list', vertical: true});
         content.add_child(new St.ScrollView({
@@ -84,9 +98,18 @@ class ClipboardHistory extends PanelMenu.Button {
         content.add_child(this._clearButton);
         this.menu.box.add_child(content);
 
+        // Each opening starts with an empty search that already has the keyboard, so typing filters at once.
         this.menu.connect('open-state-changed', (_menu, isOpen) => {
-            if (isOpen)
-                this._render();
+            if (!isOpen)
+                return;
+            this._searchEntry.text = '';
+            this._render();
+            // The menu manager takes the keyboard while the menu opens, so the entry asks for it just after.
+            global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+                if (this.menu.isOpen)
+                    this._searchEntry.grab_key_focus();
+                return GLib.SOURCE_REMOVE;
+            });
         });
         global.display.get_selection().connectObject('owner-changed', (_selection, selectionType) => {
             if (selectionType === Meta.SelectionType.SELECTION_CLIPBOARD)
@@ -217,9 +240,17 @@ class ClipboardHistory extends PanelMenu.Button {
         }
     }
 
+    _matchesSearch(item) {
+        const query = this._searchEntry.text.trim().toLowerCase();
+        if (!query)
+            return true;
+        return item.kind === 'image' ? 'image'.includes(query) : item.text.toLowerCase().includes(query);
+    }
+
     _render() {
+        const shownItems = this._items.filter(item => this._matchesSearch(item));
         for (const tab of TABS) {
-            const count = this._items.filter(item => item.kind === tab.kind).length;
+            const count = shownItems.filter(item => item.kind === tab.kind).length;
             const tabButton = this._tabButtons.get(tab.kind);
             tabButton.label = count > 0 ? `${tab.title}  ${count}` : tab.title;
             tabButton.checked = tab.kind === this._activeKind;
@@ -227,10 +258,11 @@ class ClipboardHistory extends PanelMenu.Button {
         this._clearButton.visible = this._items.some(item => !item.pinned);
 
         this._listBox.destroy_all_children();
-        const tabItems = this._items.filter(item => item.kind === this._activeKind);
+        const tabItems = shownItems.filter(item => item.kind === this._activeKind);
         const orderedItems = [...tabItems.filter(item => item.pinned), ...tabItems.filter(item => !item.pinned)];
         if (orderedItems.length === 0) {
-            const emptyText = TABS.find(tab => tab.kind === this._activeKind).emptyText;
+            const query = this._searchEntry.text.trim();
+            const emptyText = query ? `Nothing here matches "${query}"` : TABS.find(tab => tab.kind === this._activeKind).emptyText;
             this._listBox.add_child(new St.Label({style_class: 'notch-clip-empty', text: emptyText}));
         }
         for (const item of orderedItems)
@@ -270,9 +302,39 @@ class ClipboardHistory extends PanelMenu.Button {
 
         const row = new St.BoxLayout({style_class: 'notch-clip-row'});
         row.add_child(copyButton);
+        if (item.kind !== 'image') {
+            const pasteButton = iconButtonOf('edit-paste-symbolic', 'Paste as plain text');
+            pasteButton.connect('clicked', () => this._pastePlainText(item));
+            row.add_child(pasteButton);
+        }
         row.add_child(pinButton);
         row.add_child(deleteButton);
         return row;
+    }
+
+    // Puts only the text on the clipboard, so no formatting comes along, and presses paste in the app that had
+    // the keyboard once the menu has closed and handed it back.
+    _pastePlainText(item) {
+        this.menu.close();
+        this._clipboard.set_text(St.ClipboardType.CLIPBOARD, item.text);
+        if (this._pasteTimeoutId)
+            GLib.source_remove(this._pasteTimeoutId);
+        this._pasteTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PASTE_DELAY_MS, () => {
+            this._pasteTimeoutId = 0;
+            this._pressPasteKeys();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _pressPasteKeys() {
+        this._virtualKeyboard ??= Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        const isTerminal = TERMINAL_PATTERN.test(global.display.focus_window?.get_wm_class() ?? '');
+        const keys = isTerminal ? [Clutter.KEY_Control_L, Clutter.KEY_Shift_L, Clutter.KEY_v] : [Clutter.KEY_Control_L, Clutter.KEY_v];
+        const time = GLib.get_monotonic_time();
+        for (const key of keys)
+            this._virtualKeyboard.notify_keyval(time, key, Clutter.KeyState.PRESSED);
+        for (const key of [...keys].reverse())
+            this._virtualKeyboard.notify_keyval(time, key, Clutter.KeyState.RELEASED);
     }
 
     _paintThumbnail(area, item) {
@@ -292,6 +354,11 @@ class ClipboardHistory extends PanelMenu.Button {
     _onDestroy() {
         this._cancellable.cancel();
         this._readSerial++;
+        if (this._pasteTimeoutId)
+            GLib.source_remove(this._pasteTimeoutId);
+        this._pasteTimeoutId = 0;
+        this._virtualKeyboard?.run_dispose();
+        this._virtualKeyboard = null;
         global.display.get_selection().disconnectObject(this);
         for (const item of this._items)
             this._removeItem(item);

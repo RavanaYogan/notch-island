@@ -3,22 +3,27 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import GnomeDesktop from 'gi://GnomeDesktop';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import * as Calendar from 'resource:///org/gnome/shell/ui/calendar.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {ClipboardHistory} from './clipboard.js';
 import {NotificationCentre} from './notificationCentre.js';
 import {ControlCentre} from './controlCentre.js';
 import {AccentStyle, CustomiseView} from './customise.js';
+import {BatteryWatch, BluetoothWatch} from './devices.js';
 import {MediaView} from './mediaPlayer.js';
 import {NotificationFeed} from './notifications.js';
 import {NotchSettings, PANEL_WIDTHS, PILL_WIDTHS} from './settings.js';
+import {FileShelf, readDraggedUris} from './shelf.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
+import {TimerClock, TimerView, clockTextOf} from './timer.js';
+import {TransferWatch} from './transfers.js';
 
 const EQUALIZER_GAP = 10;
 const PILL_PADDING = 16;
@@ -44,6 +49,24 @@ const NOTIFICATION_ALERT_SECONDS = 5;
 const CRITICAL_ALERT_SECONDS = 10;
 const MAX_LISTED_NOTIFICATIONS = 3;
 const FALLBACK_NOTIFICATION_ICON = 'dialog-information-symbolic';
+const ACTIVITY_WIDTH = 340;
+const ACTIVITY_BAR_WIDTH = 110;
+const ACTIVITY_POP_MS = 420;
+const LEVEL_EASE_MS = 120;
+const OSD_SECONDS = 1.5;
+const POWER_ACTIVITY_SECONDS = 3;
+const DEVICE_ACTIVITY_SECONDS = 3;
+const SHELF_ACTIVITY_SECONDS = 2.5;
+const LOW_BATTERY_LEVELS = [20, 10, 5];
+const BLUETOOTH_QUIET_SECONDS = 5;
+const TRANSFER_BAR_WIDTH = 80;
+const DROP_MARGIN = 40;
+const PAUSED_CHIP_OPACITY = 140;
+const TIMER_ICON = 'alarm-symbolic';
+const TRANSFER_ICON = 'folder-download-symbolic';
+const BATTERY_ICON = 'battery-symbolic';
+const TIMER_SOUND = 'alarm-clock-elapsed';
+const TIMER_COLORS = {timer: '#ff9f0a', stopwatch: '#64d2ff', focus: '#ff453a', break: '#30d158'};
 const MEDIA_SETTINGS = ['lyrics', 'particles', 'particleAmount', 'particleSpeed', 'equalizer', 'equalizerStyle', 'equalizerSize', 'equalizerSpeed'];
 const MARKUP_ENTITIES = {'&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&'};
 
@@ -110,8 +133,49 @@ function ageTextOf(datetime) {
     return datetime.to_local().format('%-d %b');
 }
 
+function durationTextOf(seconds) {
+    const totalMinutes = Math.max(Math.round(seconds / 60), 1);
+    const hours = Math.floor(totalMinutes / 60);
+    return hours > 0 ? `${hours}h ${totalMinutes % 60}m` : `${totalMinutes}m`;
+}
+
+function batteryTimeTextOf(reading) {
+    if (reading.isFull)
+        return 'charged';
+    if (reading.isCharging)
+        return reading.secondsToFull > 0 ? `full in ${durationTextOf(reading.secondsToFull)}` : 'charging';
+    if (reading.isPluggedIn)
+        return 'plugged in';
+    return reading.secondsToEmpty > 0 ? `${durationTextOf(reading.secondsToEmpty)} left` : '';
+}
+
+// GNOME's pop-ups carry no title for volume and brightness keys, so the icon tells which one it is.
+function levelTitleOf(gicon, label) {
+    if (label)
+        return label;
+    const iconName = gicon?.to_string() ?? '';
+    if (iconName.includes('keyboard-brightness'))
+        return 'Keyboard';
+    if (iconName.includes('brightness'))
+        return 'Brightness';
+    if (iconName.includes('microphone'))
+        return 'Microphone';
+    return iconName.includes('audio-volume') ? 'Volume' : '';
+}
+
 function iconOf(notification) {
     return notification.gicon ?? notification.source?.icon ?? Gio.ThemedIcon.new(FALLBACK_NOTIFICATION_ICON);
+}
+
+function viewButtonOf(accessibleName, icon = null) {
+    return new St.Button({
+        style_class: 'notch-cc-button',
+        accessible_name: accessibleName,
+        can_focus: true,
+        toggle_mode: true,
+        y_align: Clutter.ActorAlign.CENTER,
+        child: icon,
+    });
 }
 
 function dotOf(state) {
@@ -148,10 +212,25 @@ const NotchIsland = GObject.registerClass({
         this._usageCancellable = new Gio.Cancellable();
         this._hasStatusFile = false;
         this._cliPath = findCliPath();
+        this._hasActivity = false;
+        this._activityTimeoutId = 0;
+        this._transfers = [];
+        this._timerClock = new TimerClock();
+        this._dragCancellable = null;
+        this._dragUris = null;
+        this._isDragOver = false;
+        this._isDropOpen = false;
+        this._viewButtonBeforeDrop = null;
 
         this._buildCompact();
         this._buildAlert();
+        this._buildActivity();
         this._buildExpanded();
+        this._timerClock.connectObject(
+            'changed', () => this._syncLiveChip(),
+            'finished', (_clock, {title, detail}) => this._onTimerFinished(title, detail),
+            this);
+        this._watchDrags();
         this._interfaceSettings.connectObject('changed::color-scheme', () => this._syncPanelStyle(), this);
         this._settings.connectObject('changed', (_settings, key) => this._onSettingChanged(key), this);
         this._syncPanelStyle();
@@ -201,7 +280,13 @@ const NotchIsland = GObject.registerClass({
             this._resize();
     }
 
+    get isOpen() {
+        return this._mode === 'expanded';
+    }
+
     showAlert({gicon, color, title, detail, seconds}) {
+        this._hasActivity = false;
+        this._clearTimeout('_activityTimeoutId');
         this._alertIcon.gicon = gicon;
         this._alertIcon.style = color ? `color: ${color};` : null;
         this._alertTitle.text = title;
@@ -212,11 +297,254 @@ const NotchIsland = GObject.registerClass({
             this._alertTimeoutId = 0;
             this._hasAlert = false;
             if (this._mode === 'alert')
-                this._setMode('compact');
+                this._setMode(this._restingMode());
             return GLib.SOURCE_REMOVE;
         });
         if (this._mode !== 'expanded')
             this._setMode('alert');
+    }
+
+    // A short live activity in the closed pill: it widens a little, the icon pops in, and it goes back after a
+    // moment. A new reading while it shows only updates the text and the level.
+    showActivity({gicon, color = null, title = '', value = '', level = null, levelColor = null, seconds}) {
+        const isShowing = this._mode === 'activity';
+        this._activityIcon.gicon = gicon;
+        this._activityIcon.style = color ? `color: ${color};` : null;
+        this._activityTitle.text = title;
+        this._activityValue.text = value;
+        this._activityTrack.visible = level !== null;
+        if (level !== null) {
+            const fillWidth = Math.round(ACTIVITY_BAR_WIDTH * Math.min(Math.max(level, 0), 1));
+            this._activityFill.style = levelColor ? `background-color: ${levelColor};` : null;
+            this._activityFill.remove_all_transitions();
+            if (isShowing)
+                this._activityFill.ease({width: fillWidth, duration: LEVEL_EASE_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+            else
+                this._activityFill.width = fillWidth;
+        }
+        this._hasActivity = true;
+        this._clearTimeout('_activityTimeoutId');
+        this._activityTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.round(seconds * 1000), () => {
+            this._activityTimeoutId = 0;
+            this._hasActivity = false;
+            if (this._mode === 'activity')
+                this._setMode(this._restingMode());
+            return GLib.SOURCE_REMOVE;
+        });
+        if (this._mode !== 'expanded' && !isShowing) {
+            this._setMode('activity');
+            this._popActivityIcon();
+        }
+    }
+
+    showLevel({gicon, label, level, maxLevel}) {
+        this.showActivity({
+            gicon: gicon ?? Gio.ThemedIcon.new('audio-volume-high-symbolic'),
+            title: levelTitleOf(gicon, label),
+            value: `${Math.round(level * 100)}%`,
+            level: maxLevel > 0 ? level / maxLevel : level,
+            seconds: OSD_SECONDS,
+        });
+    }
+
+    _popActivityIcon() {
+        const icon = this._activityIcon;
+        icon.remove_all_transitions();
+        icon.set_pivot_point(0.5, 0.5);
+        icon.set_scale(0.3, 0.3);
+        icon.ease({scale_x: 1, scale_y: 1, delay: RESIZE_MS, duration: ACTIVITY_POP_MS, mode: Clutter.AnimationMode.EASE_OUT_BACK});
+    }
+
+    _restingMode() {
+        if (this._hasActivity)
+            return 'activity';
+        return this._hasAlert ? 'alert' : 'compact';
+    }
+
+    setBattery(reading) {
+        this._batteryBar.row.visible = reading !== null;
+        if (!reading)
+            return;
+        const isLow = !reading.isPluggedIn && reading.percent <= LOW_BATTERY_LEVELS[0];
+        const color = reading.isPluggedIn ? STATE_COLORS.idle : isLow ? CRITICAL_COLOR : null;
+        this._batteryBar.fill.width = Math.round(BAR_WIDTH * Math.min(Math.max(reading.percent, 0), 100) / 100);
+        this._batteryBar.fill.style = color ? `background-color: ${color};` : null;
+        this._batteryBar.valueLabel.text = `${reading.percent}%`;
+        this._batteryTime.text = batteryTimeTextOf(reading);
+    }
+
+    setBluetoothDevices(devices) {
+        this._devicesBox.destroy_all_children();
+        this._devicesBox.visible = devices.length > 0;
+        for (const device of devices) {
+            const row = new St.BoxLayout({style_class: 'notch-row'});
+            row.add_child(new St.Icon({
+                style_class: 'notch-device-icon',
+                gicon: Gio.ThemedIcon.new_with_default_fallbacks(device.iconName),
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            row.add_child(new St.Label({style_class: 'notch-device-name', text: device.name, x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
+            row.add_child(new St.Label({
+                style_class: 'notch-stat-value',
+                text: device.battery !== null ? `${device.battery}%` : 'connected',
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            this._devicesBox.add_child(row);
+        }
+        if (this._mode === 'expanded')
+            this._resize();
+    }
+
+    setTransfers(transfers) {
+        const countChanged = transfers.length !== this._transfers.length;
+        this._transfers = transfers;
+        this._transfersBox.destroy_all_children();
+        for (const transfer of transfers) {
+            const row = new St.BoxLayout({style_class: 'notch-row'});
+            row.add_child(new St.Icon({
+                style_class: 'notch-device-icon',
+                gicon: transfer.gicon ?? Gio.ThemedIcon.new(TRANSFER_ICON),
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            row.add_child(new St.Label({style_class: 'notch-device-name', text: transfer.name, x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
+            if (transfer.progress !== null) {
+                const track = new St.Widget({style_class: 'notch-bar-track', width: TRANSFER_BAR_WIDTH, y_align: Clutter.ActorAlign.CENTER});
+                track.add_child(new St.Widget({style_class: 'notch-bar-fill', width: Math.round(TRANSFER_BAR_WIDTH * transfer.progress)}));
+                row.add_child(track);
+            }
+            row.add_child(new St.Label({style_class: 'notch-stat-value', text: transfer.detail, y_align: Clutter.ActorAlign.CENTER}));
+            this._transfersBox.add_child(row);
+        }
+        const hasTransfers = transfers.length > 0;
+        this._transfersSeparator.visible = hasTransfers;
+        this._transfersTitle.visible = hasTransfers;
+        this._transfersBox.visible = hasTransfers;
+        this._syncLiveChip();
+        if (countChanged && this._mode === 'expanded')
+            this._resize();
+    }
+
+    // The closed pill's left side shows one live thing: a running timer first, else the first transfer.
+    _syncLiveChip() {
+        const clock = this._timerClock;
+        const transfer = this._transfers[0];
+        let chip = null;
+        if (clock.isActive) {
+            const colorKey = clock.mode === 'pomodoro' ? clock.phase === 'focus' ? 'focus' : 'break' : clock.mode;
+            chip = {iconName: TIMER_ICON, color: TIMER_COLORS[colorKey], text: clockTextOf(clock.displayMs), isPaused: !clock.isRunning};
+        } else if (transfer) {
+            const text = transfer.progress !== null ? `${Math.round(transfer.progress * 100)}%` : transfer.detail.split(' · ')[0];
+            chip = {iconName: TRANSFER_ICON, color: STATE_COLORS.busy, text, isPaused: false};
+        }
+        this._liveChip.visible = chip !== null;
+        if (!chip)
+            return;
+        this._liveChipIcon.icon_name = chip.iconName;
+        this._liveChipIcon.style = `color: ${chip.color};`;
+        this._liveChipLabel.text = chip.text;
+        this._liveChip.opacity = chip.isPaused ? PAUSED_CHIP_OPACITY : 255;
+    }
+
+    _onTimerFinished(title, detail) {
+        this.showAlert({gicon: Gio.ThemedIcon.new(TIMER_ICON), color: TIMER_COLORS.timer, title, detail, seconds: CRITICAL_ALERT_SECONDS});
+        global.display.get_sound_player().play_from_theme(TIMER_SOUND, title, null);
+    }
+
+    // Files dragged from an app open the notch on the shelf when they reach it, and land there when dropped.
+    _watchDrags() {
+        global.backend.get_dnd().connectObject(
+            'dnd-enter', () => this._onDragBegin(),
+            'dnd-position-change', (_dnd, x, y) => this._onDragMotion(x, y),
+            'dnd-leave', () => this._onDragEnd(),
+            this);
+    }
+
+    _onDragBegin() {
+        this._dragCancellable?.cancel();
+        this._dragCancellable = new Gio.Cancellable();
+        this._dragUris = null;
+        this._isDragOver = false;
+    }
+
+    _isDropPoint(x, y) {
+        if (!this.visible)
+            return false;
+        const margin = this._mode === 'expanded' ? 0 : DROP_MARGIN;
+        return x >= this.x - margin && x <= this.x + this.width + margin && y >= this.y && y <= this.y + this.height + margin;
+    }
+
+    _onDragMotion(x, y) {
+        const isOver = this._isDropPoint(x, y);
+        if (isOver === this._isDragOver)
+            return;
+        this._isDragOver = isOver;
+        if (!isOver) {
+            this._closeDrop();
+            return;
+        }
+        if (this._dragUris !== null) {
+            if (this._dragUris.length > 0)
+                this._openDrop();
+            return;
+        }
+        const cancellable = this._dragCancellable;
+        if (!cancellable)
+            return;
+        this._dragUris = [];
+        readDraggedUris(cancellable).then(uris => {
+            if (cancellable.is_cancelled())
+                return;
+            this._dragUris = uris;
+            if (uris.length > 0 && this._isDragOver)
+                this._openDrop();
+        }).catch(dragError => {
+            if (!dragError.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                console.warn(`Notch Island: reading the dragged files failed: ${dragError.message}`);
+        });
+    }
+
+    _openDrop() {
+        if (this._isDropOpen)
+            return;
+        this._isDropOpen = true;
+        this._viewButtonBeforeDrop = this._viewButtons().find(button => button.checked) ?? null;
+        this._shelfButton.checked = true;
+        this._shelf.setDropActive(true);
+        this._setMode('expanded');
+    }
+
+    _closeDrop() {
+        if (!this._isDropOpen)
+            return;
+        this._isDropOpen = false;
+        this._shelf.setDropActive(false);
+        if (this._viewButtonBeforeDrop)
+            this._viewButtonBeforeDrop.checked = true;
+        else
+            this._shelfButton.checked = false;
+        this._onHoverChanged();
+    }
+
+    _onDragEnd() {
+        const droppedUris = this._isDropOpen && this._isDragOver ? this._dragUris : null;
+        this._dragCancellable?.cancel();
+        this._dragCancellable = null;
+        this._dragUris = null;
+        this._isDragOver = false;
+        if (!droppedUris) {
+            this._closeDrop();
+            return;
+        }
+        this._isDropOpen = false;
+        this._shelf.setDropActive(false);
+        const addedCount = this._shelf.addUris(droppedUris);
+        this.showActivity({
+            gicon: this._shelfIcon,
+            title: addedCount > 0 ? `${addedCount} ${addedCount === 1 ? 'file' : 'files'} on the shelf` : 'Already on the shelf',
+            value: `${this._shelf.count}`,
+            seconds: SHELF_ACTIVITY_SECONDS,
+        });
+        this._onHoverChanged();
     }
 
     setNotifications(notifications, unreadCount) {
@@ -266,7 +594,7 @@ const NotchIsland = GObject.registerClass({
 
         const openButton = new St.Button({style_class: 'notch-notification-open', x_expand: true, child: content});
         openButton.connect('clicked', () => {
-            this._setMode(this._hasAlert ? 'alert' : 'compact');
+            this._setMode(this._restingMode());
             try {
                 notification.activate();
             } catch (activateError) {
@@ -325,6 +653,26 @@ const NotchIsland = GObject.registerClass({
         this.add_child(this._alertBox);
     }
 
+    _buildActivity() {
+        this._activityBox = new St.BoxLayout({
+            style_class: 'notch-activity',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._activityIcon = new St.Icon({style_class: 'notch-activity-icon', y_align: Clutter.ActorAlign.CENTER});
+        this._activityTitle = new St.Label({style_class: 'notch-activity-title', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        this._activityTrack = new St.Widget({style_class: 'notch-bar-track', width: ACTIVITY_BAR_WIDTH, y_align: Clutter.ActorAlign.CENTER});
+        this._activityFill = new St.Widget({style_class: 'notch-bar-fill', width: 0});
+        this._activityTrack.add_child(this._activityFill);
+        this._activityValue = new St.Label({style_class: 'notch-activity-value', y_align: Clutter.ActorAlign.CENTER});
+        this._activityBox.add_child(this._activityIcon);
+        this._activityBox.add_child(this._activityTitle);
+        this._activityBox.add_child(this._activityTrack);
+        this._activityBox.add_child(this._activityValue);
+        this.add_child(this._activityBox);
+    }
+
     _buildExpanded() {
         this._expandedBox = new St.BoxLayout({
             style_class: 'notch-expanded',
@@ -337,6 +685,8 @@ const NotchIsland = GObject.registerClass({
 
         const header = new St.BoxLayout({style_class: 'notch-header'});
         this._bigTime = new St.Label({style_class: 'notch-big-time', y_align: Clutter.ActorAlign.CENTER});
+        // With every header button showing, the date gives up room first; the time is never cut.
+        this._bigTime.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         this._dateLabel = new St.Label({
             style_class: 'notch-date',
             x_expand: true,
@@ -352,8 +702,8 @@ const NotchIsland = GObject.registerClass({
             child: this._bigTime,
         });
         this._homeButton.connect('clicked', () => {
-            this._mediaButton.checked = false;
-            this._customiseButton.checked = false;
+            for (const button of this._viewButtons())
+                button.checked = false;
         });
         header.add_child(this._homeButton);
         header.add_child(this._dateLabel);
@@ -380,8 +730,20 @@ const NotchIsland = GObject.registerClass({
         side.add_child(new St.Label({style_class: 'notch-section-title', text: 'SYSTEM'}));
         this._cpuBar = this._buildBarRow(side, 'CPU');
         this._memoryBar = this._buildBarRow(side, 'RAM');
+        this._batteryBar = this._buildBarRow(side, 'BAT');
+        this._batteryTime = new St.Label({style_class: 'notch-reset', y_align: Clutter.ActorAlign.CENTER});
+        this._batteryBar.row.add_child(this._batteryTime);
+        this._batteryBar.row.visible = false;
         this._networkLabel = new St.Label({style_class: 'notch-network'});
         side.add_child(this._networkLabel);
+        this._devicesBox = new St.BoxLayout({style_class: 'notch-devices', vertical: true, visible: false});
+        side.add_child(this._devicesBox);
+        this._transfersSeparator = new St.Widget({style_class: 'notch-separator', x_expand: true, visible: false});
+        side.add_child(this._transfersSeparator);
+        this._transfersTitle = new St.Label({style_class: 'notch-section-title', text: 'TRANSFERS', visible: false});
+        side.add_child(this._transfersTitle);
+        this._transfersBox = new St.BoxLayout({style_class: 'notch-devices', vertical: true, visible: false});
+        side.add_child(this._transfersBox);
         body.add_child(this._calendar);
         body.add_child(side);
 
@@ -407,53 +769,56 @@ const NotchIsland = GObject.registerClass({
         this._overviewBox.add_child(this._notificationsBox);
 
         this._mediaView = new MediaView();
-        this._mediaView.visible = false;
-        this._mediaButton = new St.Button({
-            style_class: 'notch-cc-button',
-            accessible_name: 'Media',
-            can_focus: true,
-            toggle_mode: true,
-            y_align: Clutter.ActorAlign.CENTER,
-            child: new St.Icon({style_class: 'notch-cc-button-icon', icon_name: 'audio-x-generic-symbolic', icon_size: 16}),
-        });
+        this._mediaButton = viewButtonOf('Media', new St.Icon({style_class: 'notch-cc-button-icon', icon_name: 'audio-x-generic-symbolic', icon_size: 16}));
+        this._timerView = new TimerView(this._timerClock);
+        this._timerButton = viewButtonOf('Timer', new St.Icon({style_class: 'notch-cc-button-icon', icon_name: TIMER_ICON, icon_size: 16}));
+        this._shelf = new FileShelf();
+        this._shelfButton = viewButtonOf('Shelf');
+        this._shelfButton.visible = false;
+        this._shelf.connect('items-changed', () => this._syncShelfButton());
+        this._shelf.connect('copied', (_shelf, count) => this.showActivity({
+            gicon: Gio.ThemedIcon.new('edit-copy-symbolic'),
+            title: `${count === 1 ? 'File' : `${count} files`} copied, paste anywhere`,
+            seconds: SHELF_ACTIVITY_SECONDS,
+        }));
         this._customiseView = new CustomiseView(this._settings);
-        this._customiseView.visible = false;
-        this._customiseView.connect('layout-changed', () => {
-            if (this._mode === 'expanded')
-                this._resize();
-        });
-        this._customiseButton = new St.Button({
-            style_class: 'notch-cc-button',
-            accessible_name: 'Customise',
-            can_focus: true,
-            toggle_mode: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        // The media card and the settings each fill the panel, so opening one closes the other.
-        for (const [button, otherButton] of [[this._mediaButton, this._customiseButton], [this._customiseButton, this._mediaButton]]) {
+        this._customiseButton = viewButtonOf('Customise');
+        // The media card, timer, shelf and settings each fill the panel, so opening one closes the others.
+        this._views = new Map([
+            [this._mediaButton, this._mediaView],
+            [this._timerButton, this._timerView],
+            [this._shelfButton, this._shelf],
+            [this._customiseButton, this._customiseView],
+        ]);
+
+        this._expandedBox.add_child(header);
+        this._expandedBox.add_child(this._overviewBox);
+        for (const [button, view] of this._views) {
+            view.visible = false;
+            this._expandedBox.add_child(view);
+            view.connect('layout-changed', () => {
+                if (this._mode === 'expanded')
+                    this._resize();
+            });
             button.connect('notify::checked', () => {
-                if (button.checked)
-                    otherButton.checked = false;
+                if (button.checked) {
+                    for (const otherButton of this._views.keys()) {
+                        if (otherButton !== button)
+                            otherButton.checked = false;
+                    }
+                }
                 this._syncView();
+                this._syncShelfButton();
                 if (this._mode === 'expanded')
                     this._resize();
             });
         }
-
-        this._expandedBox.add_child(header);
-        this._expandedBox.add_child(this._overviewBox);
-        this._expandedBox.add_child(this._mediaView);
-        this._expandedBox.add_child(this._customiseView);
         this.add_child(this._expandedBox);
         // The blurred cover sits under every box and fades in with the expanded panel.
         this.insert_child_at_index(this._mediaView.backdrop, 0);
         this.insert_child_at_index(this._mediaView.particles, 1);
         for (const layer of [this._mediaView.backdrop, this._mediaView.particles])
             this._expandedBox.bind_property('opacity', layer, 'opacity', GObject.BindingFlags.SYNC_CREATE);
-        this._mediaView.connect('layout-changed', () => {
-            if (this._mode === 'expanded')
-                this._resize();
-        });
         // While music plays, the closed pill shows a small equaliser just past the time and badge, on its own
         // layer so the time stays put; it follows their width, so a 12-hour clock or a badge never overlaps it.
         this._compactOverlay = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
@@ -469,12 +834,37 @@ const NotchIsland = GObject.registerClass({
             equalizer.connect(sizeSignal, () => this._resizeIfCompact());
         this._compactBox.connect('notify::width', () => this._resizeIfCompact());
         this._compactOverlay.add_child(equalizer);
+        // A running timer or a transfer sits on the other side of the time, mirroring the equaliser.
+        this._liveChip = new St.BoxLayout({
+            style_class: 'notch-live-chip',
+            x_expand: true,
+            y_expand: true,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._liveChipIcon = new St.Icon({style_class: 'notch-live-chip-icon', icon_size: 12, y_align: Clutter.ActorAlign.CENTER});
+        this._liveChipLabel = new St.Label({style_class: 'notch-live-chip-label', y_align: Clutter.ActorAlign.CENTER});
+        this._liveChip.add_child(this._liveChipIcon);
+        this._liveChip.add_child(this._liveChipLabel);
+        const placeLiveChip = () => {
+            this._liveChip.translation_x = -Math.round(this._compactBox.width / 2 + EQUALIZER_GAP + this._liveChip.width / 2);
+        };
+        this._compactBox.connect('notify::width', placeLiveChip);
+        this._liveChip.connect('notify::width', placeLiveChip);
+        for (const sizeSignal of ['notify::width', 'notify::visible'])
+            this._liveChip.connect(sizeSignal, () => this._resizeIfCompact());
+        this._compactOverlay.add_child(this._liveChip);
         this.add_child(this._compactOverlay);
         this._compactBox.bind_property('opacity', this._compactOverlay, 'opacity', GObject.BindingFlags.SYNC_CREATE);
     }
 
-    addMediaButton() {
+    addViewButtons(shelfIconPath) {
+        this._shelfIcon = Gio.icon_new_for_string(shelfIconPath);
+        this._shelfButton.child = new St.Icon({style_class: 'notch-cc-button-icon', gicon: this._shelfIcon, icon_size: 16});
         this._header.add_child(this._mediaButton);
+        this._header.add_child(this._timerButton);
+        this._header.add_child(this._shelfButton);
     }
 
     addCustomiseButton(iconPath) {
@@ -483,17 +873,27 @@ const NotchIsland = GObject.registerClass({
         this._header.add_child(this._customiseButton);
     }
 
-    // The music and gear buttons swap the calendar, stats and notifications for the media card or the settings
+    _viewButtons() {
+        return [...this._views.keys()];
+    }
+
+    // The shelf button shows only while the shelf holds files or is open.
+    _syncShelfButton() {
+        this._shelfButton.visible = this._shelf.count > 0 || this._shelfButton.checked;
+    }
+
+    // The music, timer, shelf and gear buttons swap the calendar, stats and notifications for their own screen
     // until they are clicked again.
     _syncView() {
         const showsMedia = this._mediaButton.checked;
         const showsCustomise = this._customiseButton.checked;
+        const showsView = this._viewButtons().some(button => button.checked);
         const isMediaOnScreen = showsMedia && this._mode === 'expanded';
-        this._overviewBox.visible = !showsMedia && !showsCustomise;
-        this._mediaView.visible = showsMedia;
-        this._customiseView.visible = showsCustomise;
+        this._overviewBox.visible = !showsView;
+        for (const [button, view] of this._views)
+            view.visible = button.checked;
         this._customiseView.resetButton.visible = showsCustomise;
-        this._homeButton.reactive = showsMedia || showsCustomise;
+        this._homeButton.reactive = showsView;
         this._mediaView.backdrop.visible = isMediaOnScreen;
         this._mediaView.particles.visible = isMediaOnScreen;
         this._mediaView.setActive(isMediaOnScreen);
@@ -654,7 +1054,7 @@ const NotchIsland = GObject.registerClass({
     }
 
     _boxOf(mode) {
-        return {compact: this._compactBox, alert: this._alertBox, expanded: this._expandedBox}[mode];
+        return {compact: this._compactBox, alert: this._alertBox, activity: this._activityBox, expanded: this._expandedBox}[mode];
     }
 
     _sizeOf(mode) {
@@ -663,6 +1063,8 @@ const NotchIsland = GObject.registerClass({
             return [this._pillWidth(), panelHeight];
         if (mode === 'alert')
             return [ALERT_WIDTH, Math.max(ALERT_HEIGHT, panelHeight)];
+        if (mode === 'activity')
+            return [Math.max(ACTIVITY_WIDTH, this._pillWidth()), panelHeight];
         const panelWidth = PANEL_WIDTHS[this._settings.get('panelWidth')];
         const [, naturalHeight] = this._expandedBox.get_preferred_height(panelWidth);
         return [panelWidth, Math.ceil(naturalHeight)];
@@ -671,8 +1073,10 @@ const NotchIsland = GObject.registerClass({
     _pillWidth() {
         const [, contentWidth] = this._compactBox.get_preferred_width(-1);
         const equalizer = this._mediaView.equalizer;
-        const equalizerSpace = equalizer.visible ? 2 * (EQUALIZER_GAP + equalizer.get_preferred_width(-1)[1]) : 0;
-        return Math.max(PILL_WIDTHS[this._settings.get('pillSize')], Math.ceil(contentWidth + equalizerSpace + 2 * PILL_PADDING));
+        const equalizerSide = equalizer.visible ? EQUALIZER_GAP + equalizer.get_preferred_width(-1)[1] : 0;
+        const chipSide = this._liveChip.visible ? EQUALIZER_GAP + this._liveChip.get_preferred_width(-1)[1] : 0;
+        const sideSpace = 2 * Math.max(equalizerSide, chipSide);
+        return Math.max(PILL_WIDTHS[this._settings.get('pillSize')], Math.ceil(contentWidth + sideSpace + 2 * PILL_PADDING));
     }
 
     _resizeIfCompact() {
@@ -716,14 +1120,14 @@ const NotchIsland = GObject.registerClass({
         if (mode === this._mode)
             return;
         this._mode = mode;
-        for (const boxMode of ['compact', 'alert', 'expanded']) {
+        for (const boxMode of ['compact', 'alert', 'activity', 'expanded']) {
             const box = this._boxOf(boxMode);
             box.remove_all_transitions();
             box.visible = boxMode === mode;
         }
         this._boxOf(mode).opacity = 0;
         this._compactOverlay.visible = mode === 'compact';
-        if (mode === 'compact')
+        if (mode === 'compact' || mode === 'activity')
             this.remove_style_class_name('notch-open');
         else
             this.add_style_class_name('notch-open');
@@ -765,10 +1169,10 @@ const NotchIsland = GObject.registerClass({
         const delay = this.hover ? EXPAND_DELAY_MS : COLLAPSE_DELAY_MS;
         this._hoverTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
             this._hoverTimeoutId = 0;
-            if (this.hover || this._headerMenus.some(menu => menu.isOpen))
+            if (this.hover || this._isDropOpen || this._headerMenus.some(menu => menu.isOpen))
                 this._setMode('expanded');
             else
-                this._setMode(this._hasAlert ? 'alert' : 'compact');
+                this._setMode(this._restingMode());
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -797,8 +1201,13 @@ const NotchIsland = GObject.registerClass({
         this._settings.disconnectObject(this);
         this._usageCancellable.cancel();
         this._clearTimeout('_alertTimeoutId');
+        this._clearTimeout('_activityTimeoutId');
         this._clearTimeout('_hoverTimeoutId');
         this._clearTimeout('_statsTimeoutId');
+        global.backend.get_dnd().disconnectObject(this);
+        this._dragCancellable?.cancel();
+        this._timerClock.disconnectObject(this);
+        this._timerClock.destroy();
         this._wallClock.disconnect(this._clockChangedId);
         this._wallClock = null;
     }
@@ -849,15 +1258,105 @@ export default class NotchIslandExtension extends Extension {
         this._notificationCentre.connectObject('clear-notifications', () => this._feed.clearAll(), this);
         this._notificationCentre.setNotifications(this._feed.notifications);
         this._notch.addHeaderMenu(this._notificationCentre);
-        this._notch.addMediaButton();
+        this._notch.addViewButtons(`${this.path}/icons/shelf-symbolic.svg`);
         this._clipboardHistory = new ClipboardHistory();
         this._notch.addHeaderMenu(this._clipboardHistory);
         this._notch.addCustomiseButton(`${this.path}/icons/customise-symbolic.svg`);
         this._controlCentre = new ControlCentre(`${this.path}/icons/control-centre-symbolic.svg`);
         this._notch.addHeaderMenu(this._controlCentre);
+
+        this._lastBattery = null;
+        this._batteryWatch = new BatteryWatch(reading => this._onBatteryChanged(reading));
+        this._bluetoothWatch = new BluetoothWatch({
+            onChanged: () => this._notch.setBluetoothDevices(this._bluetoothWatch?.connectedDevices ?? []),
+            onConnected: device => this._onBluetoothConnected(device),
+        });
+        this._bluetoothQuietUntil = GLib.get_monotonic_time() + BLUETOOTH_QUIET_SECONDS * 1e6;
+        this._transferWatch = new TransferWatch({
+            onChanged: () => this._notch.setTransfers(this._transferWatch?.transfers ?? []),
+            onFinished: ({name}) => this._notch.showAlert({
+                gicon: Gio.ThemedIcon.new(TRANSFER_ICON),
+                color: STATE_COLORS.idle,
+                title: 'Download complete',
+                detail: name,
+                seconds: DONE_ALERT_SECONDS,
+            }),
+        });
+        this._notch.setTransfers(this._transferWatch.transfers);
+        this._injectionManager = new InjectionManager();
+        this._routeLevelPopups();
+    }
+
+    // Volume and brightness keys show their level in the pill instead of GNOME's pop-up, unless the notch is
+    // hidden by a fullscreen app, already open, or the pop-up is meant for another screen.
+    _routeLevelPopups() {
+        const extension = this;
+        this._injectionManager.overrideMethod(Main.osdWindowManager, 'show', originalShow => function (monitorIndex, icon, label, level, maxLevel) {
+            const notch = extension._notch;
+            const isForNotchScreen = monitorIndex === -1 || monitorIndex === Main.layoutManager.primaryIndex;
+            if (extension._settings.get('osd') && isForNotchScreen && typeof level === 'number' && level >= 0 && notch.visible && !notch.isOpen) {
+                notch.showLevel({gicon: icon, label, level, maxLevel});
+                return;
+            }
+            originalShow.call(this, monitorIndex, icon, label, level, maxLevel);
+        });
+    }
+
+    _onBatteryChanged(reading) {
+        this._notch.setBattery(reading);
+        const previous = this._lastBattery;
+        this._lastBattery = reading;
+        if (!reading || !previous)
+            return;
+        const gicon = Gio.ThemedIcon.new_with_default_fallbacks(reading.iconName || BATTERY_ICON);
+        if (reading.isPluggedIn !== previous.isPluggedIn) {
+            this._notch.showActivity({
+                gicon,
+                color: reading.isPluggedIn ? STATE_COLORS.idle : null,
+                title: reading.isPluggedIn ? 'Charging' : 'On battery',
+                value: `${reading.percent}%`,
+                level: reading.percent / 100,
+                levelColor: reading.isPluggedIn ? STATE_COLORS.idle : null,
+                seconds: POWER_ACTIVITY_SECONDS,
+            });
+        }
+        const crossedLowLevel = LOW_BATTERY_LEVELS.some(lowLevel => reading.percent <= lowLevel && previous.percent > lowLevel);
+        if (!reading.isPluggedIn && crossedLowLevel) {
+            this._notch.showAlert({
+                gicon,
+                color: CRITICAL_COLOR,
+                title: 'Battery low',
+                detail: reading.secondsToEmpty > 0
+                    ? `${reading.percent}% left, about ${durationTextOf(reading.secondsToEmpty)}`
+                    : `${reading.percent}% left, plug in soon`,
+                seconds: CRITICAL_ALERT_SECONDS,
+            });
+        }
+    }
+
+    // Devices already connected when the notch starts would otherwise all announce themselves at login.
+    _onBluetoothConnected(device) {
+        if (GLib.get_monotonic_time() < this._bluetoothQuietUntil)
+            return;
+        this._notch.showActivity({
+            gicon: Gio.ThemedIcon.new_with_default_fallbacks(device.iconName),
+            title: device.name,
+            value: device.battery !== null ? `${device.battery}%` : 'Connected',
+            level: device.battery !== null ? device.battery / 100 : null,
+            seconds: DEVICE_ACTIVITY_SECONDS,
+        });
     }
 
     disable() {
+        this._injectionManager.clear();
+        this._injectionManager = null;
+        this._transferWatch.destroy();
+        this._transferWatch = null;
+        this._bluetoothWatch.destroy();
+        this._bluetoothWatch = null;
+        this._batteryWatch.destroy();
+        this._batteryWatch = null;
+        this._lastBattery = null;
         this._controlCentre.destroy();
         this._controlCentre = null;
         this._settings.disconnectObject(this);

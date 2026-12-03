@@ -745,10 +745,16 @@
 }
 
 .notch-equalizer-bar {
-    width: 3px;
-    height: 12px;
     border-radius: 2px;
     background-color: #ffffff;
+}
+
+.notch-equalizer-pixel {
+    border-radius: 1px;
+}
+
+.notch-equalizer-dot {
+    border-radius: 99px;
 }
 
 .notch-media-lyrics {
@@ -779,13 +785,13 @@
 }
 
 .notch-custom-swatches {
-    spacing: 10px;
+    spacing: 8px;
     padding: 2px 0;
 }
 
 .notch-custom-swatch {
-    width: 26px;
-    height: 26px;
+    width: 22px;
+    height: 22px;
     border-radius: 99px;
     border: 2px solid transparent;
 }
@@ -841,4 +847,96 @@
     height: 18px;
     border-radius: 99px;
     background-color: #ffffff;
+}
+
+.notch-custom {
+    spacing: 10px;
+    padding-top: 6px;
+}
+
+.notch-custom-column {
+    spacing: 10px;
+}
+
+.notch-custom-section-header {
+    spacing: 8px;
+    min-height: 22px;
+}
+
+.notch-custom-header-switch {
+    border-radius: 99px;
+}
+
+.notch-custom-choice-content {
+    spacing: 5px;
+}
+
+.notch-custom-choice-label {
+    font-size: 9pt;
+    font-weight: bold;
+}
+
+.notch-custom-preview {
+    padding-right: 4px;
+}
+
+.notch-custom-reset {
+    padding: 4px 12px;
+}
+
+.notch-island.notch-light .notch-cc-button:checked {
+    background-color: #0a84ff;
+    color: #ffffff;
+}
+
+.notch-island.notch-light .notch-custom .notch-cc-section {
+    background-color: #f2f2f7;
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-custom .notch-cc-mode {
+    background-color: #e5e5ea;
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-custom .notch-cc-mode:hover {
+    background-color: #d1d1d6;
+}
+
+.notch-island.notch-light .notch-custom .notch-cc-mode:checked {
+    background-color: #0a84ff;
+    color: #ffffff;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-caption,
+.notch-island.notch-light .notch-custom .notch-cc-tile-subtitle {
+    color: #6e6e73;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-switch-row {
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-switch-row:hover {
+    background-color: #e5e5ea;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-switch {
+    background-color: #d1d1d6;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-switch:checked {
+    background-color: #0a84ff;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-swatch:hover {
+    border-color: rgba(0, 0, 0, 0.3);
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-swatch:checked {
+    border-color: #000000;
+}
+
+.notch-island.notch-light .notch-custom .notch-equalizer-bar {
+    background-color: #000000;
 }

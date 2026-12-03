@@ -32,11 +32,14 @@ Done by Malan Amirtha Yogan
   Performance), brightness and sound sliders with decrease and increase buttons (click the speaker to
   mute), Settings and Screenshot on the left, and Lock plus a Power dropdown (Power Off, Switch User,
   Restart, Log Out) on the right. Brightness shows only on screens with a backlight (laptops).
-- **Customise**: the gear next to the clipboard opens settings for the accent colour (blue, purple,
-  pink, orange, green, red, graphite), the panel style (follow the system, always dark or always
-  light), the closed pill size and open panel width, and switches for lyrics, particles, the pill
-  equaliser, notification pop-ups (off brings GNOME's own banners back) and AI status. Settings are
-  saved in `~/.config/notch-island/settings.json`.
+- **Customise**: the gear next to the clipboard swaps the open panel for a settings screen, the way
+  the music icon swaps in the media card. Pick the accent colour (blue, purple, pink, orange, green,
+  red, graphite), the theme (System, Dark with a moon, Light with a sun), the closed pill size and
+  open panel width. Particles can be switched off or set to few, normal or many and calm, normal or
+  lively. The pill equaliser can be switched off or drawn as bars, pixels or dots, small, medium or
+  large, calm, normal or lively, with a live preview. Switches turn lyrics, notification pop-ups (off
+  brings GNOME's own banners back) and AI status on or off, and Reset to defaults undoes everything.
+  Click the time to go back. Settings are saved in `~/.config/notch-island/settings.json`.
 - **Light and dark**: the open panel follows the system style: black with grey buttons and white text
   in dark mode, white with grey buttons and black text in light mode. The closed pill and the media
   card stay black.

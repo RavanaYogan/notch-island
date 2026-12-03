@@ -4,21 +4,25 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
-import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
-
+import {PillEqualizer} from './mediaVisuals.js';
 import {ACCENT_COLORS} from './settings.js';
 
 const DEFAULT_ACCENT = ACCENT_COLORS.blue;
 // Every notch actor and popup lives under the shell's uiGroup; anchoring to its id outranks the extension's own rules.
 const ACCENT_SCOPE = '#uiGroup';
-const PANEL_STYLE_CHOICES = [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']];
-const PILL_SIZE_CHOICES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
+const THEME_CHOICES = [
+    ['system', 'System', 'computer-symbolic'],
+    ['dark', 'Dark', 'weather-clear-night-symbolic'],
+    ['light', 'Light', 'weather-clear-symbolic'],
+];
+const SIZE_CHOICES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
 const PANEL_WIDTH_CHOICES = [['compact', 'Compact'], ['standard', 'Standard'], ['wide', 'Wide']];
+const SPEED_CHOICES = [['calm', 'Calm'], ['normal', 'Normal'], ['lively', 'Lively']];
+const PARTICLE_AMOUNT_CHOICES = [['few', 'Few'], ['normal', 'Normal'], ['many', 'Many']];
+const EQUALIZER_STYLE_CHOICES = [['bars', 'Bars'], ['pixels', 'Pixels'], ['dots', 'Dots']];
 const FEATURE_SWITCHES = [
     ['lyrics', 'Lyrics', 'Looks songs up on lrclib.net'],
-    ['particles', 'Particles', 'Drifting dots behind the media card'],
-    ['equalizer', 'Pill equaliser', 'Bars beside the time while music plays'],
-    ['alerts', 'Notification pop-ups', "Off: GNOME's own banners come back"],
+    ['alerts', 'Notification pop-ups', 'Off: GNOME banners return'],
     ['aiStatus', 'AI status', 'AI sessions, usage and alerts'],
 ];
 
@@ -43,42 +47,47 @@ function switchOf() {
 
 function sectionOf(title) {
     const section = new St.BoxLayout({style_class: 'notch-cc-section', vertical: true});
-    section.add_child(new St.Label({style_class: 'notch-cc-section-title', text: title}));
-    return section;
+    const titleRow = new St.BoxLayout({style_class: 'notch-custom-section-header'});
+    titleRow.add_child(new St.Label({style_class: 'notch-cc-section-title', text: title, x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
+    section.add_child(titleRow);
+    return {section, titleRow};
 }
 
-// The gear in the notch header: a dropdown to customise colour, style, size and which features run.
-export const NotchCustomise = GObject.registerClass(
-class NotchCustomise extends PanelMenu.Button {
-    _init(settings, iconPath) {
-        super._init(1.0, 'Customise');
+function captionOf(text) {
+    return new St.Label({style_class: 'notch-custom-caption', text});
+}
+
+// The settings screen: opened by the gear, it fills the open notch the way the media card does.
+export const CustomiseView = GObject.registerClass(
+class CustomiseView extends St.BoxLayout {
+    _init(settings) {
+        super._init({style_class: 'notch-custom', x_expand: true});
         this._settings = settings;
         this._syncers = [];
-        this.add_child(new St.Icon({style_class: 'notch-cc-button-icon', gicon: Gio.icon_new_for_string(iconPath), icon_size: 16}));
-        this.menu.actor.add_style_class_name('notch-cc-menu');
-        this.menu.setSourceAlignment(1.0);
 
-        const content = new St.BoxLayout({style_class: 'notch-cc', vertical: true});
-        content.add_child(this._buildAccent());
-        const styleSection = sectionOf('Panel style');
-        styleSection.add_child(this._choiceRowOf('panelStyle', PANEL_STYLE_CHOICES));
-        content.add_child(styleSection);
-        const sizeSection = sectionOf('Size');
-        sizeSection.add_child(new St.Label({style_class: 'notch-custom-caption', text: 'Closed pill'}));
-        sizeSection.add_child(this._choiceRowOf('pillSize', PILL_SIZE_CHOICES));
-        sizeSection.add_child(new St.Label({style_class: 'notch-custom-caption', text: 'Open panel'}));
-        sizeSection.add_child(this._choiceRowOf('panelWidth', PANEL_WIDTH_CHOICES));
-        content.add_child(sizeSection);
-        content.add_child(this._buildFeatures());
-        this.menu.box.add_child(content);
+        const lookColumn = new St.BoxLayout({style_class: 'notch-custom-column', vertical: true, x_expand: true});
+        lookColumn.add_child(this._buildAppearance());
+        lookColumn.add_child(this._buildFeatures());
+        const motionColumn = new St.BoxLayout({style_class: 'notch-custom-column', vertical: true, x_expand: true});
+        motionColumn.add_child(this._buildParticles());
+        motionColumn.add_child(this._buildEqualizer());
+        const resetButton = new St.Button({style_class: 'notch-text-button notch-custom-reset', label: 'Reset to defaults', x_align: Clutter.ActorAlign.END, can_focus: true});
+        resetButton.connect('clicked', () => this._settings.reset());
+        motionColumn.add_child(resetButton);
+        this.add_child(lookColumn);
+        this.add_child(motionColumn);
+        // Both columns share the width evenly, whatever their contents ask for.
+        this.layout_manager.homogeneous = true;
 
         this._settings.connectObject('changed', () => this._syncAll(), this);
         this._syncAll();
+        this.connect('destroy', () => this._settings.disconnectObject(this));
     }
 
-    _buildAccent() {
-        const section = sectionOf('Accent colour');
-        const row = new St.BoxLayout({style_class: 'notch-custom-swatches'});
+    _buildAppearance() {
+        const {section} = sectionOf('APPEARANCE');
+        section.add_child(captionOf('Accent colour'));
+        const swatches = new St.BoxLayout({style_class: 'notch-custom-swatches'});
         for (const [name, color] of Object.entries(ACCENT_COLORS)) {
             const swatch = new St.Button({
                 style_class: 'notch-custom-swatch',
@@ -90,17 +99,96 @@ class NotchCustomise extends PanelMenu.Button {
             this._syncers.push(() => {
                 swatch.checked = this._settings.get('accent') === name;
             });
-            row.add_child(swatch);
+            swatches.add_child(swatch);
         }
-        section.add_child(row);
+        section.add_child(swatches);
+        section.add_child(captionOf('Theme'));
+        section.add_child(this._choiceRowOf('panelStyle', THEME_CHOICES));
+        section.add_child(captionOf('Closed pill'));
+        section.add_child(this._choiceRowOf('pillSize', SIZE_CHOICES));
+        section.add_child(captionOf('Open panel'));
+        section.add_child(this._choiceRowOf('panelWidth', PANEL_WIDTH_CHOICES));
         return section;
     }
 
+    _buildFeatures() {
+        const {section} = sectionOf('FEATURES');
+        for (const [key, title, hint] of FEATURE_SWITCHES) {
+            const texts = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+            texts.add_child(new St.Label({style_class: 'notch-cc-tile-title', text: title}));
+            texts.add_child(new St.Label({style_class: 'notch-cc-tile-subtitle', text: hint}));
+            const content = new St.BoxLayout({style_class: 'notch-custom-switch-content', x_expand: true});
+            content.add_child(texts);
+            content.add_child(this._switchOf(key));
+            const row = new St.Button({style_class: 'notch-custom-switch-row', accessible_name: title, can_focus: true, x_expand: true, child: content});
+            row.connect('clicked', () => this._settings.set(key, !this._settings.get(key)));
+            section.add_child(row);
+        }
+        return section;
+    }
+
+    _buildParticles() {
+        const {section, titleRow} = sectionOf('PARTICLES');
+        titleRow.add_child(this._headerSwitchOf('particles', 'Particles'));
+        section.add_child(captionOf('Amount'));
+        section.add_child(this._choiceRowOf('particleAmount', PARTICLE_AMOUNT_CHOICES));
+        section.add_child(captionOf('Speed'));
+        section.add_child(this._choiceRowOf('particleSpeed', SPEED_CHOICES));
+        return section;
+    }
+
+    // A live equaliser beside the title shows the chosen design, size and speed.
+    _buildEqualizer() {
+        const {section, titleRow} = sectionOf('PILL EQUALISER');
+        const preview = new PillEqualizer();
+        preview.add_style_class_name('notch-custom-preview');
+        preview.setPlaying(true);
+        titleRow.add_child(preview);
+        this._syncers.push(() => preview.setLook(this._equalizerLook()));
+        titleRow.add_child(this._headerSwitchOf('equalizer', 'Pill equaliser'));
+        section.add_child(captionOf('Design'));
+        section.add_child(this._choiceRowOf('equalizerStyle', EQUALIZER_STYLE_CHOICES));
+        section.add_child(captionOf('Size'));
+        section.add_child(this._choiceRowOf('equalizerSize', SIZE_CHOICES));
+        section.add_child(captionOf('Speed'));
+        section.add_child(this._choiceRowOf('equalizerSpeed', SPEED_CHOICES));
+        return section;
+    }
+
+    _equalizerLook() {
+        return {
+            style: this._settings.get('equalizerStyle'),
+            size: this._settings.get('equalizerSize'),
+            speed: this._settings.get('equalizerSpeed'),
+        };
+    }
+
+    _switchOf(key) {
+        const toggle = switchOf();
+        this._syncers.push(() => toggle.setState(this._settings.get(key)));
+        return toggle.track;
+    }
+
+    _headerSwitchOf(key, title) {
+        const button = new St.Button({style_class: 'notch-custom-header-switch', accessible_name: title, can_focus: true, child: this._switchOf(key)});
+        button.connect('clicked', () => this._settings.set(key, !this._settings.get(key)));
+        return button;
+    }
+
+    // Choices may carry an icon, such as the sun and moon of the theme row.
     _choiceRowOf(key, choices) {
         const row = new St.BoxLayout({style_class: 'notch-cc-modes'});
         row.layout_manager.homogeneous = true;
-        for (const [value, label] of choices) {
-            const button = new St.Button({style_class: 'notch-cc-mode notch-custom-choice', label, can_focus: true, x_expand: true});
+        for (const [value, label, iconName] of choices) {
+            const button = new St.Button({style_class: 'notch-cc-mode notch-custom-choice', accessible_name: label, can_focus: true, x_expand: true});
+            if (iconName) {
+                const content = new St.BoxLayout({style_class: 'notch-custom-choice-content', x_align: Clutter.ActorAlign.CENTER});
+                content.add_child(new St.Icon({icon_name: iconName, icon_size: 14, y_align: Clutter.ActorAlign.CENTER}));
+                content.add_child(new St.Label({style_class: 'notch-custom-choice-label', text: label, y_align: Clutter.ActorAlign.CENTER}));
+                button.child = content;
+            } else {
+                button.label = label;
+            }
             button.connect('clicked', () => this._settings.set(key, value));
             this._syncers.push(() => {
                 button.checked = this._settings.get(key) === value;
@@ -110,33 +198,9 @@ class NotchCustomise extends PanelMenu.Button {
         return row;
     }
 
-    _buildFeatures() {
-        const section = sectionOf('Features');
-        for (const [key, title, hint] of FEATURE_SWITCHES) {
-            const texts = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-            texts.add_child(new St.Label({style_class: 'notch-cc-tile-title', text: title}));
-            texts.add_child(new St.Label({style_class: 'notch-cc-tile-subtitle', text: hint}));
-            const toggle = switchOf();
-            const content = new St.BoxLayout({style_class: 'notch-custom-switch-content', x_expand: true});
-            content.add_child(texts);
-            content.add_child(toggle.track);
-            const row = new St.Button({style_class: 'notch-custom-switch-row', accessible_name: title, can_focus: true, x_expand: true, child: content});
-            row.connect('clicked', () => this._settings.set(key, !this._settings.get(key)));
-            this._syncers.push(() => toggle.setState(this._settings.get(key)));
-            section.add_child(row);
-        }
-        return section;
-    }
-
     _syncAll() {
         for (const sync of this._syncers)
             sync();
-    }
-
-    _onDestroy() {
-        this._settings.disconnectObject(this);
-        this._syncers = [];
-        super._onDestroy();
     }
 });
 

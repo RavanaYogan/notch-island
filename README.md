@@ -1,9 +1,20 @@
-# Notch Island
+# Notch Island: a MacBook-style notch for GNOME on Linux
 
-Minimal notch made for Linux.
+[![Latest release](https://img.shields.io/github/v/release/RavanaYogan/notch-island)](https://github.com/RavanaYogan/notch-island/releases/latest)
+[![GNOME Shell 46](https://img.shields.io/badge/GNOME%20Shell-46-4a86cf)](https://www.gnome.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A black MacBook-style notch that sits at the top centre of your screen. It stays small and out of
-the way, and grows into a full panel when you hover over it or when something needs your attention.
+**Notch Island** is a free, open-source GNOME Shell extension that puts a MacBook-style notch, in
+the spirit of the iPhone's Dynamic Island, at the top centre of your Linux desktop. It stays a small
+black pill with the time, and grows into a full panel when you hover over it or when something needs
+your attention: a calendar, a CPU, RAM and network monitor, notifications, a media player with synced
+lyrics, clipboard history and a control centre. It runs on Ubuntu 24.04, Fedora 40 and any Linux
+distribution with GNOME Shell 46, on Wayland and X11.
+
+<p align="center">
+  <img src="screenshots/home.png" width="640"
+       alt="Notch Island open on the GNOME desktop: clock, date, month calendar, CPU and RAM monitor and a notification">
+</p>
 
 Done by Malan Amirtha Yogan
 
@@ -50,6 +61,16 @@ Done by Malan Amirtha Yogan
   show when a local tool writes `$XDG_RUNTIME_DIR/telegram-approve-status.json`, and usage shows
   when that file or the agent's command-line tool is present. Everyone else gets the notch without
   it, and nothing extra runs in the background.
+
+## Screenshots
+
+| Media player | Settings |
+| --- | --- |
+| <img src="screenshots/media.png" width="420" alt="Notch Island media player on Linux: song cover, title, artist, playback controls and progress over a blurred backdrop"> | <img src="screenshots/settings.png" width="420" alt="Notch Island settings screen: particles and pill equaliser options with live previews"> |
+
+The closed pill with the music equaliser beside the time:
+
+<img src="screenshots/pill.png" alt="Notch Island closed pill on the GNOME top bar showing the time and a music equaliser">
 
 ## Requirements
 
@@ -119,6 +140,34 @@ To hear about new versions, click **Watch → Custom → Releases** on the
 ```sh
 gnome-extensions uninstall notch-island@ravanayogan.github.io
 ```
+
+## FAQ
+
+**Does Notch Island work on Wayland?**
+Yes. It works on both Wayland and X11.
+
+**Which Linux distributions are supported?**
+Any distribution running GNOME Shell 46, such as Ubuntu 24.04 LTS and Fedora 40. Other GNOME Shell
+versions are not supported yet.
+
+**Is it on extensions.gnome.org?**
+No. Notch Island is installed from the GitHub releases, as shown in [Install](#install).
+
+**Does it work on Windows or macOS?**
+No. It is a GNOME Shell extension, so it needs a Linux desktop running GNOME.
+
+**Which music players work with the media player?**
+Any player that supports MPRIS, such as Spotify, Rhythmbox, VLC, and Firefox or Chrome playing
+YouTube.
+
+**Does it send any data?**
+There is no tracking. The only network request is the synced lyrics lookup on
+[lrclib.net](https://lrclib.net), made when the media card is open. Switch Lyrics off in the settings
+to stop it.
+
+**How do I change the colour, theme or clock format?**
+Hover over the notch and click the gear. The Look tab has the accent colour and the light and dark
+theme, and the General tab has the 24-hour clock switch.
 
 ## License
 

@@ -182,6 +182,12 @@
     padding-top: 4px;
 }
 
+.notch-separator {
+    height: 1px;
+    margin: 8px 0 4px 0;
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
 .notch-sessions,
 .notch-usage {
     spacing: 5px;
@@ -708,6 +714,10 @@
     color: #000000;
 }
 
+.notch-island.notch-light .notch-separator {
+    background-color: rgba(0, 0, 0, 0.12);
+}
+
 .notch-island.notch-light .notch-bar-track {
     background-color: #e5e5ea;
 }
@@ -792,6 +802,7 @@
 .notch-custom-swatch {
     width: 22px;
     height: 22px;
+    color: #ffffff;
     border-radius: 99px;
     border: 2px solid transparent;
 }
@@ -854,8 +865,48 @@
     padding-top: 6px;
 }
 
-.notch-custom-column {
+.notch-custom-page {
     spacing: 10px;
+}
+
+.notch-custom-tabs {
+    spacing: 6px;
+}
+
+.notch-custom-tab {
+    padding: 5px 14px;
+    border-radius: 99px;
+    background-color: #1c1c1e;
+    color: #a1a1a6;
+    font-size: 9pt;
+    font-weight: bold;
+}
+
+.notch-custom-tab:hover {
+    background-color: #2c2c2e;
+    color: #ffffff;
+}
+
+.notch-custom-tab:checked {
+    background-color: #0a84ff;
+    color: #ffffff;
+}
+
+.notch-custom-glyph {
+    spacing: 2px;
+}
+
+.notch-custom-glyph-pixels {
+    spacing: 1px;
+}
+
+.notch-custom-glyph-mark {
+    border-radius: 1px;
+    background-color: #ffffff;
+}
+
+.notch-custom-glyph-dot {
+    border-radius: 99px;
 }
 
 .notch-custom-section-header {
@@ -867,21 +918,35 @@
     border-radius: 99px;
 }
 
-.notch-custom-choice-content {
-    spacing: 5px;
+.notch-custom-theme-toggle {
+    padding: 2px;
+    spacing: 2px;
+    border-radius: 99px;
+    background-color: #2c2c2e;
 }
 
-.notch-custom-choice-label {
-    font-size: 9pt;
-    font-weight: bold;
+.notch-custom-theme-option {
+    padding: 4px 9px;
+    border-radius: 99px;
+    color: #a1a1a6;
+}
+
+.notch-custom-theme-option:hover {
+    color: #ffffff;
+}
+
+.notch-custom-theme-option:checked {
+    background-color: #0a84ff;
+    color: #ffffff;
 }
 
 .notch-custom-preview {
     padding-right: 4px;
 }
 
-.notch-custom-reset {
-    padding: 4px 12px;
+.notch-island .notch-cc-button.notch-custom-reset:armed {
+    background-color: #ff453a;
+    color: #ffffff;
 }
 
 .notch-island.notch-light .notch-cc-button:checked {
@@ -906,6 +971,52 @@
 .notch-island.notch-light .notch-custom .notch-cc-mode:checked {
     background-color: #0a84ff;
     color: #ffffff;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-theme-toggle {
+    background-color: #e5e5ea;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-theme-option {
+    color: #6e6e73;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-theme-option:hover {
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-theme-option:checked {
+    background-color: #0a84ff;
+    color: #ffffff;
+}
+
+.notch-island.notch-light .notch-cc-button.notch-custom-reset:armed {
+    background-color: #ff453a;
+    color: #ffffff;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-tab {
+    background-color: #e5e5ea;
+    color: #6e6e73;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-tab:hover {
+    background-color: #d1d1d6;
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-tab:checked {
+    background-color: #0a84ff;
+    color: #ffffff;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-glyph-mark,
+.notch-island.notch-light .notch-custom .notch-particle {
+    background-color: #000000;
+}
+
+.notch-island.notch-light .notch-custom .notch-cc-mode:checked .notch-custom-glyph-mark {
+    background-color: #ffffff;
 }
 
 .notch-island.notch-light .notch-custom .notch-custom-caption,

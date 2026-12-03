@@ -33,13 +33,16 @@ Done by Malan Amirtha Yogan
   mute), Settings and Screenshot on the left, and Lock plus a Power dropdown (Power Off, Switch User,
   Restart, Log Out) on the right. Brightness shows only on screens with a backlight (laptops).
 - **Customise**: the gear next to the clipboard swaps the open panel for a settings screen, the way
-  the music icon swaps in the media card. Pick the accent colour (blue, purple, pink, orange, green,
-  red, graphite), the theme (System, Dark with a moon, Light with a sun), the closed pill size and
-  open panel width. Particles can be switched off or set to few, normal or many and calm, normal or
-  lively. The pill equaliser can be switched off or drawn as bars, pixels or dots, small, medium or
-  large, calm, normal or lively, with a live preview. Switches turn lyrics, notification pop-ups (off
-  brings GNOME's own banners back) and AI status on or off, and Reset to defaults undoes everything.
-  Click the time to go back. Settings are saved in `~/.config/notch-island/settings.json`.
+  the music icon swaps in the media card, with three tabs. **Look**: the accent colour (blue,
+  purple, pink, orange, green, red, graphite, with a tick on the chosen one), the theme from three
+  icons (system, moon for dark, sun for light), the closed pill size and open panel width.
+  **Media**: particles off or few, normal or many and calm, normal or lively, and the pill equaliser
+  off or drawn as bars, pixels or dots (picked from little pictures), small, medium or large, calm,
+  normal or lively, each with a live preview. **General**: a 24-hour or 12-hour clock (GNOME's own
+  clock format, so the lock screen follows) and switches for notification pop-ups (off brings
+  GNOME's own banners back), lyrics and AI status. The small undo icon beside the gear resets
+  everything except the clock format; it turns red and needs a second click within 3 seconds. Click
+  the time to go back. Settings are saved in `~/.config/notch-island/settings.json`.
 - **Light and dark**: the open panel follows the system style: black with grey buttons and white text
   in dark mode, white with grey buttons and black text in light mode. The closed pill and the media
   card stay black.

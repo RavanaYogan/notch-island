@@ -50,8 +50,8 @@ or Wayland.
 ### Download
 
 ```sh
-wget https://github.com/RavanaYogan/notch-island/releases/latest/download/notch-island@ravanayogan.github.io.shell-extension.zip
-gnome-extensions install --force notch-island@ravanayogan.github.io.shell-extension.zip
+wget -O notch-island.zip https://github.com/RavanaYogan/notch-island/releases/latest/download/notch-island@ravanayogan.github.io.shell-extension.zip
+gnome-extensions install --force notch-island.zip
 ```
 
 You can also download the zip by hand from the
@@ -80,11 +80,12 @@ Your settings are kept.
 
 ### Downloaded zip
 
-The `latest` link always points to the newest release:
+The `latest` link always points to the newest release. Keep the `-O`: without it, `wget` saves the
+new download as `.zip.1` next to an older zip, and the old version gets installed again.
 
 ```sh
-wget https://github.com/RavanaYogan/notch-island/releases/latest/download/notch-island@ravanayogan.github.io.shell-extension.zip
-gnome-extensions install --force notch-island@ravanayogan.github.io.shell-extension.zip
+wget -O notch-island.zip https://github.com/RavanaYogan/notch-island/releases/latest/download/notch-island@ravanayogan.github.io.shell-extension.zip
+gnome-extensions install --force notch-island.zip
 ```
 
 ### From source
@@ -93,13 +94,14 @@ gnome-extensions install --force notch-island@ravanayogan.github.io.shell-extens
 git -C ~/.local/share/gnome-shell/extensions/notch-island@ravanayogan.github.io pull
 ```
 
-To hear about new versions, click **Watch → Custom → Releases** on the
-[GitHub page](https://github.com/RavanaYogan/notch-island). The installed version shows in the
-Extensions app, or run:
+After restarting, check that the new version is running (for example `Version: 1.2 (6)`):
 
 ```sh
 gnome-extensions info notch-island@ravanayogan.github.io
 ```
+
+To hear about new versions, click **Watch → Custom → Releases** on the
+[GitHub page](https://github.com/RavanaYogan/notch-island).
 
 ## Uninstall
 

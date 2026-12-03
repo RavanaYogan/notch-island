@@ -1,28 +1,56 @@
-# Notch Island: a MacBook-style notch for GNOME on Linux
+# Notch Island: Dynamic Island and MacBook notch for GNOME on Linux
 
 [![Latest release](https://img.shields.io/github/v/release/RavanaYogan/notch-island)](https://github.com/RavanaYogan/notch-island/releases/latest)
 [![GNOME Shell 46](https://img.shields.io/badge/GNOME%20Shell-46-4a86cf)](https://www.gnome.org/)
+[![Wayland and X11](https://img.shields.io/badge/Wayland%20%26%20X11-supported-2ea44f)](#faq)
+[![Written in GJS](https://img.shields.io/badge/written%20in-GJS%20%28JavaScript%29-f7df1e)](https://gjs.guide/)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](#contributing)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**Notch Island** is a free, open-source GNOME Shell extension that puts a MacBook-style notch, in
-the spirit of the iPhone's Dynamic Island, at the top centre of your Linux desktop. It stays a small
-black pill with the time, and grows into a full panel when you hover over it or when something needs
-your attention: a calendar, a CPU, RAM and network monitor, notifications, a media player with synced
-lyrics, clipboard history and a control centre. It runs on Ubuntu 24.04, Fedora 40 and any Linux
-distribution with GNOME Shell 46, on Wayland and X11.
+**Notch Island** is a free, open-source GNOME Shell extension that brings a MacBook-style notch and
+iPhone-style Dynamic Island to the Linux desktop. It sits at the top centre of your screen as a small
+black pill with the time, shows **live activities** (charging, volume, brightness, Bluetooth earbuds,
+downloads, a running timer) right in the pill, and grows into a full panel when you hover over it: a
+calendar, a CPU, RAM, battery and network monitor, notifications, a media player with synced lyrics,
+a timer with stopwatch and Pomodoro, a drag-and-drop file shelf, searchable clipboard history and a
+control centre. It runs on Ubuntu 24.04, Fedora 40 and any Linux distribution with GNOME Shell 46, on
+Wayland and X11, with no extra packages to install.
 
 <p align="center">
   <img src="screenshots/home.png" width="640"
        alt="Notch Island open on the GNOME desktop: clock, date, month calendar, CPU and RAM monitor and a notification">
 </p>
 
+| Charging | Volume keys | Earbuds connected | Pomodoro running |
+| --- | --- | --- | --- |
+| <img src="screenshots/pill-charging.png" width="200" alt="Notch Island live activity on Linux: charging animation with battery level and percentage in the pill"> | <img src="screenshots/pill-volume.png" width="200" alt="Notch Island volume pop-up in the GNOME notch pill with a level bar"> | <img src="screenshots/pill-earbuds.png" width="200" alt="Notch Island Bluetooth earbuds connected live activity with battery level"> | <img src="screenshots/pill-timer.png" width="200" alt="Notch Island closed pill with a Pomodoro countdown beside the time"> |
+
 Done by Malan Amirtha Yogan
+
+## Highlights
+
+- **Dynamic Island for Linux**: live activities for charging, volume and brightness keys, Bluetooth
+  headsets, downloads and timers, right in the closed pill.
+- **Everything one hover away**: calendar, system monitor, battery time left, Bluetooth battery
+  levels, notifications, media controls with synced lyrics, timer, file shelf, clipboard and quick
+  settings.
+- **Light on your machine**: stats are sampled only while the panel is open, animations stop when
+  nothing is on screen, and there is no background service, daemon or tracking.
+- **Plain GJS, no build step**: native ES modules on St and Clutter, readable in an afternoon, MIT
+  licensed. See [For developers](#for-developers).
 
 ## Features
 
-- **Compact pill**: shows the time, a status dot and an unread-notification badge.
-- **Hover panel**: big clock, date, month calendar, CPU, RAM and network speed, plus the latest
-  notifications (click to open the app, x to dismiss, Clear for all).
+- **Compact pill**: shows the time, a status dot and an unread-notification badge. A running timer,
+  stopwatch or Pomodoro, or else a download in progress, shows on the left of the time.
+- **Hover panel**: big clock, date, month calendar, CPU, RAM, battery (with time left or time to
+  full) and network speed, connected Bluetooth devices with their battery levels, file transfers in
+  progress, plus the latest notifications (click to open the app, x to dismiss, Clear for all).
+- **Live activities**: the pill widens for a moment when you plug in or unplug the charger (charging
+  icon, level and percentage), when you press the volume or brightness keys (in place of GNOME's
+  pop-up, with a level bar), and when Bluetooth earbuds or a headset connect (name and battery). Below
+  20%, 10% and 5% on battery the notch warns with the time left, and it tells you when a download
+  finishes.
 - **Notifications**: the bell in the notch's hover panel opens a dropdown with every notification,
   newest first. Click one to open its app, x to dismiss it, or Clear all.
 - **Media player**: the music icon in the hover panel swaps the calendar, stats and notifications
@@ -31,10 +59,24 @@ Done by Malan Amirtha Yogan
   click to seek, and the sound slider (click the speaker to mute), over soft particles drifting in
   the cover's colours. When synced lyrics exist, three lines run along with the song between the
   cover and the controls, with the title and artist below the cover. Click the time or the music
-  icon to go back. While music plays, the closed pill shows a small equaliser beside the time. Works
+  icon to go back. With more than one player open, swipe sideways with two fingers on the card, or
+  click the app icons under it, to switch between them. While music plays, the closed pill shows a
+  small equaliser beside the time. Works
   with any player that supports MPRIS (Spotify, Rhythmbox, VLC, browsers playing YouTube and more).
   Lyrics come from [lrclib.net](https://lrclib.net): when the media card opens, the song's title,
   artist and length are sent there. Nothing is sent while the notch stays closed.
+- **Timer**: the alarm icon opens a timer (presets from 1 minute to 1 hour, or minus and plus a
+  minute), a stopwatch and Pomodoro (25 minute focus rounds with 5 minute breaks and a 15 minute break
+  after the fourth, Skip to move on). The time keeps running in the closed pill, and a sound and an
+  alert mark the end.
+- **File shelf**: drag files from Files, the desktop or a browser onto the notch; it opens on the
+  shelf and keeps them there. Click a file to open it, or use its buttons to copy it (then paste it
+  into a folder, a chat or an upload field), show it in its folder or take it off the shelf. The
+  shelf icon appears in the panel while it holds files. Only the file paths are kept; nothing is
+  moved or copied.
+- **Clipboard**: the clipboard icon lists recent copies in Text, Links and Images tabs, with a search
+  box that takes your typing as soon as it opens. Pin items to keep them, and paste any text as plain
+  text straight into the app you were in.
 - **Island alerts**: the notch pops open by itself for every new desktop notification, with the app
   icon, title, text and sound. Do Not Disturb and per-app notification settings are respected.
 - **Control Centre**: Wi-Fi, Ethernet and Bluetooth status (click Wi-Fi or Bluetooth to turn it on or
@@ -51,7 +93,8 @@ Done by Malan Amirtha Yogan
   off or drawn as bars, pixels or dots (picked from little pictures), small, medium or large, calm,
   normal or lively, each with a live preview. **General**: a 24-hour or 12-hour clock (GNOME's own
   clock format, so the lock screen follows) and switches for notification pop-ups (off brings
-  GNOME's own banners back), lyrics and AI status. The small undo icon beside the gear resets
+  GNOME's own banners back), volume and brightness in the pill (off brings GNOME's pop-up back),
+  lyrics and AI status. The small undo icon beside the gear resets
   everything except the clock format; it turns red and needs a second click within 3 seconds. Click
   the time to go back. Settings are saved in `~/.config/notch-island/settings.json`.
 - **Light and dark**: the open panel follows the system style: black with grey buttons and white text
@@ -67,6 +110,10 @@ Done by Malan Amirtha Yogan
 | Media player | Settings |
 | --- | --- |
 | <img src="screenshots/media.png" width="420" alt="Notch Island media player on Linux: song cover, title, artist, playback controls and progress over a blurred backdrop"> | <img src="screenshots/settings.png" width="420" alt="Notch Island settings screen: particles and pill equaliser options with live previews"> |
+
+| Timer and Pomodoro | File shelf |
+| --- | --- |
+| <img src="screenshots/timer.png" width="420" alt="Notch Island Pomodoro timer for GNOME: focus round countdown with breaks, pause, reset and skip"> | <img src="screenshots/shelf.png" width="420" alt="Notch Island file shelf: files dragged onto the notch, ready to copy, open or show in their folder"> |
 
 The closed pill with the music equaliser beside the time:
 
@@ -141,6 +188,88 @@ To hear about new versions, click **Watch → Custom → Releases** on the
 gnome-extensions uninstall notch-island@ravanayogan.github.io
 ```
 
+## For developers
+
+Notch Island is a compact, readable example of a modern GNOME Shell extension: GJS ES modules, St and
+Clutter widgets, D-Bus proxies and Mutter APIs, with no build step, no bundler and no GSettings schema
+to compile. Clone it into your extensions folder and you are running the source.
+
+### Built on
+
+| Area | API |
+| --- | --- |
+| UI and animation | St, Clutter, `ease()` transitions, Cairo drawing for covers and the wavy progress bar |
+| Media | MPRIS over D-Bus, Gvc (PulseAudio and PipeWire) for volume, lrclib.net over libsoup 3 for lyrics |
+| Battery | UPower `DisplayDevice` over the system bus |
+| Bluetooth | GnomeBluetooth 3.0 (BlueZ) devices and battery levels |
+| Network and power | NetworkManager (libnm), power-profiles-daemon, gsd-rfkill, gsd-power brightness |
+| Transfers | `com.canonical.Unity.LauncherEntry` progress signals and a `Gio.FileMonitor` on Downloads |
+| Drag and drop | Mutter's DnD signals and the `SELECTION_DND` selection, read as `text/uri-list` |
+| Volume and brightness pop-ups | `InjectionManager` override of `Main.osdWindowManager.show`, restored on disable |
+| Clipboard | `Meta.Selection` owner changes, St.Clipboard, a Clutter virtual keyboard for paste |
+| Settings | A small JSON file in `~/.config/notch-island`, so zip and git installs need no schema |
+
+### Project layout
+
+| File | What it does |
+| --- | --- |
+| `extension.js` | The notch itself: pill, alert and activity modes, the open panel, and wiring of every source |
+| `mediaPlayer.js` | MPRIS players, the media card, player switching and swipe |
+| `mediaVisuals.js` | Synced lyrics lookup, drifting particles and the pill equaliser |
+| `timer.js` | Timer, stopwatch and Pomodoro clock and its screen |
+| `shelf.js` | File shelf screen and reading dragged files |
+| `devices.js` | Battery (UPower) and Bluetooth device watchers |
+| `transfers.js` | App progress signals and partial downloads |
+| `clipboard.js` | Clipboard history with tabs, search, pins and plain-text paste |
+| `controlCentre.js` | Network, Bluetooth, power modes, brightness, sound and session controls |
+| `notifications.js`, `notificationCentre.js` | Notification feed, island alerts and the bell dropdown |
+| `customise.js`, `settings.js` | Settings screen, accent colour stylesheet and the JSON settings store |
+| `sources.js` | System stats from `/proc` and the optional AI status |
+| `stylesheet.css` | All styling, dark and light |
+
+### Run it from source
+
+```sh
+git clone https://github.com/RavanaYogan/notch-island.git \
+    ~/.local/share/gnome-shell/extensions/notch-island@ravanayogan.github.io
+gnome-extensions enable notch-island@ravanayogan.github.io
+```
+
+Try changes in a nested GNOME Shell window, without logging out of your session:
+
+```sh
+dbus-run-session -- gnome-shell --nested --wayland
+```
+
+Follow the shell log for errors from the extension:
+
+```sh
+journalctl -f -o cat /usr/bin/gnome-shell | grep -i "notch island"
+```
+
+Build a release zip the same way the releases are made:
+
+```sh
+gnome-extensions pack --force \
+    --extra-source=clipboard.js --extra-source=controlCentre.js --extra-source=customise.js \
+    --extra-source=devices.js --extra-source=drawing.js --extra-source=mediaPlayer.js \
+    --extra-source=mediaVisuals.js --extra-source=notificationCentre.js \
+    --extra-source=notifications.js --extra-source=settings.js --extra-source=shelf.js \
+    --extra-source=sources.js --extra-source=timer.js --extra-source=transfers.js \
+    --extra-source=icons --extra-source=LICENSE .
+```
+
+### Contributing
+
+Issues and pull requests are welcome. Branch off `develop` and open your pull request into
+`develop`; `main` only receives releases. Please test on GNOME Shell 46, keep the code style of the
+file you touch, and describe how you checked your change. Good first areas:
+
+- Support for GNOME Shell 47, 48 and newer.
+- A listing on extensions.gnome.org.
+- Upcoming calendar events from GNOME Online Accounts.
+- Translations.
+
 ## FAQ
 
 **Does Notch Island work on Wayland?**
@@ -149,6 +278,10 @@ Yes. It works on both Wayland and X11.
 **Which Linux distributions are supported?**
 Any distribution running GNOME Shell 46, such as Ubuntu 24.04 LTS and Fedora 40. Other GNOME Shell
 versions are not supported yet.
+
+**How can I contribute or build it myself?**
+See [For developers](#for-developers): the extension is plain GJS with no build step, and pull
+requests go into the `develop` branch.
 
 **Is it on extensions.gnome.org?**
 No. Notch Island is installed from the GitHub releases, as shown in [Install](#install).
@@ -164,6 +297,23 @@ YouTube.
 There is no tracking. The only network request is the synced lyrics lookup on
 [lrclib.net](https://lrclib.net), made when the media card is open. Switch Lyrics off in the settings
 to stop it.
+
+**Can I drag files back out of the shelf?**
+Not yet: GNOME Shell does not let an extension start a drag into an app. Click the copy button on a
+file instead and paste it where you need it.
+
+**Where do the download progress bars come from?**
+From apps that report progress to the desktop (Files when copying, Chrome and other Chromium browsers
+when downloading), and from partial downloads growing in your Downloads folder (Firefox and others),
+which show their size and speed.
+
+**Is Notch Island a Dynamic Island for Linux?**
+Yes. The closed pill shows live activities the way the iPhone's Dynamic Island does: charging,
+volume and brightness, Bluetooth headsets, downloads and a running timer or Pomodoro.
+
+**Does it replace GNOME's volume and brightness pop-up?**
+Yes, while the notch is visible. A fullscreen app or the open panel brings GNOME's own pop-up back,
+and the Volume & brightness switch in Settings, General turns the replacement off.
 
 **How do I change the colour, theme or clock format?**
 Hover over the notch and click the gear. The Look tab has the accent colour and the light and dark

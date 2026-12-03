@@ -13,7 +13,17 @@ export const ACCENT_COLORS = Object.freeze({
 });
 export const PILL_WIDTHS = Object.freeze({small: 170, medium: 190, large: 230});
 export const PANEL_WIDTHS = Object.freeze({compact: 600, standard: 640, wide: 720});
+export const PARTICLE_AMOUNTS = Object.freeze({few: 10, normal: 18, many: 30});
+// A speed scales animation durations: calm motion takes longer, lively motion less.
+export const MOTION_SPEEDS = Object.freeze({calm: 1.6, normal: 1, lively: 0.6});
+// Bar width and height, gap between columns, and pixel size for the pixel design, all in pixels.
+export const EQUALIZER_SIZES = Object.freeze({
+    small: {width: 2, height: 10, gap: 2, pixel: 2},
+    medium: {width: 3, height: 13, gap: 2, pixel: 3},
+    large: {width: 4, height: 17, gap: 3, pixel: 4},
+});
 const PANEL_STYLES = ['system', 'dark', 'light'];
+const EQUALIZER_STYLES = ['bars', 'pixels', 'dots'];
 const SETTING_DEFAULTS = Object.freeze({
     accent: 'blue',
     panelStyle: 'system',
@@ -21,7 +31,12 @@ const SETTING_DEFAULTS = Object.freeze({
     panelWidth: 'standard',
     lyrics: true,
     particles: true,
+    particleAmount: 'normal',
+    particleSpeed: 'normal',
     equalizer: true,
+    equalizerStyle: 'bars',
+    equalizerSize: 'medium',
+    equalizerSpeed: 'normal',
     alerts: true,
     aiStatus: true,
 });
@@ -30,6 +45,11 @@ const ALLOWED_VALUES = Object.freeze({
     panelStyle: PANEL_STYLES,
     pillSize: Object.keys(PILL_WIDTHS),
     panelWidth: Object.keys(PANEL_WIDTHS),
+    particleAmount: Object.keys(PARTICLE_AMOUNTS),
+    particleSpeed: Object.keys(MOTION_SPEEDS),
+    equalizerStyle: EQUALIZER_STYLES,
+    equalizerSize: Object.keys(EQUALIZER_SIZES),
+    equalizerSpeed: Object.keys(MOTION_SPEEDS),
 });
 
 function isValid(key, value) {
@@ -57,6 +77,16 @@ export class NotchSettings extends Signals.EventEmitter {
         this._values[key] = value;
         this._write();
         this.emit('changed', key);
+    }
+
+    reset() {
+        const changedKeys = Object.keys(SETTING_DEFAULTS).filter(key => this._values[key] !== SETTING_DEFAULTS[key]);
+        if (changedKeys.length === 0)
+            return;
+        this._values = {...SETTING_DEFAULTS};
+        this._write();
+        for (const key of changedKeys)
+            this.emit('changed', key);
     }
 
     // Unknown keys and invalid values in the file are ignored, so a hand-edited file cannot break the notch.

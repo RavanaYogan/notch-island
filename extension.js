@@ -14,7 +14,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ClipboardHistory} from './clipboard.js';
 import {NotificationCentre} from './notificationCentre.js';
 import {ControlCentre} from './controlCentre.js';
-import {AccentStyle, NotchCustomise} from './customise.js';
+import {AccentStyle, CustomiseView} from './customise.js';
 import {MediaView} from './mediaPlayer.js';
 import {NotificationFeed} from './notifications.js';
 import {NotchSettings, PANEL_WIDTHS, PILL_WIDTHS} from './settings.js';
@@ -44,6 +44,7 @@ const NOTIFICATION_ALERT_SECONDS = 5;
 const CRITICAL_ALERT_SECONDS = 10;
 const MAX_LISTED_NOTIFICATIONS = 3;
 const FALLBACK_NOTIFICATION_ICON = 'dialog-information-symbolic';
+const MEDIA_SETTINGS = ['lyrics', 'particles', 'particleAmount', 'particleSpeed', 'equalizer', 'equalizerStyle', 'equalizerSize', 'equalizerSpeed'];
 const MARKUP_ENTITIES = {'&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&'};
 
 function stateOf(status) {
@@ -341,7 +342,7 @@ const NotchIsland = GObject.registerClass({
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        // Clicking the time in the media card leads back to the notch home.
+        // Clicking the time in the media card or the settings leads back to the notch home.
         this._homeButton = new St.Button({
             style_class: 'notch-home-button',
             accessible_name: 'Home',
@@ -352,6 +353,7 @@ const NotchIsland = GObject.registerClass({
         });
         this._homeButton.connect('clicked', () => {
             this._mediaButton.checked = false;
+            this._customiseButton.checked = false;
         });
         header.add_child(this._homeButton);
         header.add_child(this._dateLabel);
@@ -409,15 +411,30 @@ const NotchIsland = GObject.registerClass({
             y_align: Clutter.ActorAlign.CENTER,
             child: new St.Icon({style_class: 'notch-cc-button-icon', icon_name: 'audio-x-generic-symbolic', icon_size: 16}),
         });
-        this._mediaButton.connect('notify::checked', () => {
-            this._syncMediaView();
-            if (this._mode === 'expanded')
-                this._resize();
+        this._customiseView = new CustomiseView(this._settings);
+        this._customiseView.visible = false;
+        this._customiseButton = new St.Button({
+            style_class: 'notch-cc-button',
+            accessible_name: 'Customise',
+            can_focus: true,
+            toggle_mode: true,
+            y_align: Clutter.ActorAlign.CENTER,
         });
+        // The media card and the settings each fill the panel, so opening one closes the other.
+        for (const [button, otherButton] of [[this._mediaButton, this._customiseButton], [this._customiseButton, this._mediaButton]]) {
+            button.connect('notify::checked', () => {
+                if (button.checked)
+                    otherButton.checked = false;
+                this._syncView();
+                if (this._mode === 'expanded')
+                    this._resize();
+            });
+        }
 
         this._expandedBox.add_child(header);
         this._expandedBox.add_child(this._overviewBox);
         this._expandedBox.add_child(this._mediaView);
+        this._expandedBox.add_child(this._customiseView);
         this.add_child(this._expandedBox);
         // The blurred cover sits under every box and fades in with the expanded panel.
         this.insert_child_at_index(this._mediaView.backdrop, 0);
@@ -451,13 +468,21 @@ const NotchIsland = GObject.registerClass({
         this._header.add_child(this._mediaButton);
     }
 
-    // The music button swaps the calendar, stats and notifications for the media card until it is clicked again.
-    _syncMediaView() {
+    addCustomiseButton(iconPath) {
+        this._customiseButton.child = new St.Icon({style_class: 'notch-cc-button-icon', gicon: Gio.icon_new_for_string(iconPath), icon_size: 16});
+        this._header.add_child(this._customiseButton);
+    }
+
+    // The music and gear buttons swap the calendar, stats and notifications for the media card or the settings
+    // until they are clicked again.
+    _syncView() {
         const showsMedia = this._mediaButton.checked;
+        const showsCustomise = this._customiseButton.checked;
         const isMediaOnScreen = showsMedia && this._mode === 'expanded';
-        this._overviewBox.visible = !showsMedia;
+        this._overviewBox.visible = !showsMedia && !showsCustomise;
         this._mediaView.visible = showsMedia;
-        this._homeButton.reactive = showsMedia;
+        this._customiseView.visible = showsCustomise;
+        this._homeButton.reactive = showsMedia || showsCustomise;
         this._mediaView.backdrop.visible = isMediaOnScreen;
         this._mediaView.particles.visible = isMediaOnScreen;
         this._mediaView.setActive(isMediaOnScreen);
@@ -655,7 +680,7 @@ const NotchIsland = GObject.registerClass({
             this._syncAiSections();
             this.setSessions(this._sessions);
             this._refreshUsageIfStale();
-        } else if (['lyrics', 'particles', 'equalizer'].includes(key)) {
+        } else if (MEDIA_SETTINGS.includes(key)) {
             this._applyMediaFeatures();
         }
     }
@@ -665,6 +690,12 @@ const NotchIsland = GObject.registerClass({
             lyrics: this._settings.get('lyrics'),
             particles: this._settings.get('particles'),
             equalizer: this._settings.get('equalizer'),
+        });
+        this._mediaView.particles.setLook({amount: this._settings.get('particleAmount'), speed: this._settings.get('particleSpeed')});
+        this._mediaView.equalizer.setLook({
+            style: this._settings.get('equalizerStyle'),
+            size: this._settings.get('equalizerSize'),
+            speed: this._settings.get('equalizerSpeed'),
         });
     }
 
@@ -697,7 +728,7 @@ const NotchIsland = GObject.registerClass({
         } else {
             this._clearTimeout('_statsTimeoutId');
         }
-        this._syncMediaView();
+        this._syncView();
         this._resize();
     }
 
@@ -736,7 +767,7 @@ const NotchIsland = GObject.registerClass({
         }
     }
 
-    // In light mode the open home panel turns white; the closed pill, alerts and the media card stay black.
+    // In light mode the open home panel and the settings turn white; the closed pill, alerts and the media card stay black.
     _syncPanelStyle() {
         const panelStyle = this._settings.get('panelStyle');
         const isLightMode = panelStyle === 'light' ||
@@ -808,8 +839,7 @@ export default class NotchIslandExtension extends Extension {
         this._notch.addMediaButton();
         this._clipboardHistory = new ClipboardHistory();
         this._notch.addHeaderMenu(this._clipboardHistory);
-        this._customise = new NotchCustomise(this._settings, `${this.path}/icons/customise-symbolic.svg`);
-        this._notch.addHeaderMenu(this._customise);
+        this._notch.addCustomiseButton(`${this.path}/icons/customise-symbolic.svg`);
         this._controlCentre = new ControlCentre(`${this.path}/icons/control-centre-symbolic.svg`);
         this._notch.addHeaderMenu(this._controlCentre);
     }
@@ -817,8 +847,6 @@ export default class NotchIslandExtension extends Extension {
     disable() {
         this._controlCentre.destroy();
         this._controlCentre = null;
-        this._customise.destroy();
-        this._customise = null;
         this._settings.disconnectObject(this);
         this._clipboardHistory.destroy();
         this._clipboardHistory = null;

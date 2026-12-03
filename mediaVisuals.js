@@ -6,6 +6,8 @@ import Graphene from 'gi://Graphene';
 import Soup from 'gi://Soup?version=3.0';
 import St from 'gi://St';
 
+import {EQUALIZER_SIZES, MOTION_SPEEDS, PARTICLE_AMOUNTS} from './settings.js';
+
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 
 const LYRICS_SEARCH_URL = 'https://lrclib.net/api/search';
@@ -16,12 +18,16 @@ const LENGTH_TOLERANCE_SECONDS = 4;
 const LYRIC_TIMESTAMP = /\[(\d+):(\d+(?:\.\d+)?)\]/g;
 const TITLE_NOISE = /\s*[([][^)\]]*(official|video|audio|lyric|visuali[sz]er|remaster|hd|4k|mv)[^)\]]*[)\]]/gi;
 const FEATURING = /\s+(ft\.?|feat\.?|featuring)\s+.*$/i;
-const PARTICLE_COUNT = 18;
 const PARTICLE_MIN_MS = 5000;
 const PARTICLE_MAX_MS = 9000;
 const EQUALIZER_BAR_COUNT = 4;
 const EQUALIZER_STEP_MS = 450;
 const EQUALIZER_MIN_SCALE = 0.2;
+const EQUALIZER_PIXEL_ROWS = 4;
+const EQUALIZER_PIXEL_GAP = 1;
+const EQUALIZER_DIM_OPACITY = 50;
+const DEFAULT_PARTICLE_LOOK = {amount: 'normal', speed: 'normal'};
+const DEFAULT_EQUALIZER_LOOK = {style: 'bars', size: 'medium', speed: 'normal'};
 
 function randomBetween(low, high) {
     return low + Math.random() * (high - low);
@@ -113,17 +119,32 @@ class ParticleField extends St.Widget {
     _init() {
         super._init({x_expand: true, y_expand: true, clip_to_allocation: true, visible: false});
         this._isRunning = false;
+        this._tint = null;
         this._dots = [];
-        for (let index = 0; index < PARTICLE_COUNT; index++) {
+        this.setLook(DEFAULT_PARTICLE_LOOK);
+        this.connect('destroy', () => this.stop());
+    }
+
+    // How many dots drift and how fast; a running field restarts with the new dots.
+    setLook({amount, speed}) {
+        const wasRunning = this._isRunning;
+        this.stop();
+        this._speed = MOTION_SPEEDS[speed];
+        this.destroy_all_children();
+        this._dots = [];
+        for (let index = 0; index < PARTICLE_AMOUNTS[amount]; index++) {
             const size = 3 + index % 3;
             const dot = new St.Widget({style_class: 'notch-particle', width: size, height: size, opacity: 0});
             this.add_child(dot);
             this._dots.push(dot);
         }
-        this.connect('destroy', () => this.stop());
+        this.setTint(this._tint);
+        if (wasRunning)
+            this.start();
     }
 
     setTint(tint) {
+        this._tint = tint;
         for (const dot of this._dots)
             dot.style = `background-color: rgb(${rgbTextOf(tint)});`;
     }
@@ -133,7 +154,7 @@ class ParticleField extends St.Widget {
             return;
         this._isRunning = true;
         for (const dot of this._dots)
-            this._launch(dot, randomBetween(0, PARTICLE_MAX_MS));
+            this._launch(dot, randomBetween(0, PARTICLE_MAX_MS * this._speed));
     }
 
     stop() {
@@ -147,7 +168,7 @@ class ParticleField extends St.Widget {
     _launch(dot, delay = 0) {
         if (!this._isRunning)
             return;
-        const duration = randomBetween(PARTICLE_MIN_MS, PARTICLE_MAX_MS);
+        const duration = randomBetween(PARTICLE_MIN_MS, PARTICLE_MAX_MS) * this._speed;
         const startX = randomBetween(0, this.width);
         const startY = randomBetween(this.height * 0.3, this.height);
         dot.remove_all_transitions();
@@ -174,7 +195,8 @@ class ParticleField extends St.Widget {
     }
 });
 
-// The closed pill's equaliser: bars glide slowly to new heights while music plays and the pill is on screen.
+// The closed pill's equaliser: columns glide slowly to new levels while music plays and the pill is on screen.
+// Bars stretch, pixels light up from the bottom and dots bounce.
 export const PillEqualizer = GObject.registerClass(
 class PillEqualizer extends St.BoxLayout {
     _init() {
@@ -182,18 +204,27 @@ class PillEqualizer extends St.BoxLayout {
         this._isPlaying = false;
         this._isEnabled = true;
         this._stepTimeoutId = 0;
-        this._bars = [];
-        for (let index = 0; index < EQUALIZER_BAR_COUNT; index++) {
-            const bar = new St.Widget({
-                style_class: 'notch-equalizer-bar',
-                pivot_point: new Graphene.Point({x: 0.5, y: 1}),
-                scale_y: EQUALIZER_MIN_SCALE,
-            });
-            this.add_child(bar);
-            this._bars.push(bar);
-        }
+        this._tint = null;
+        this._marks = [];
+        this._columns = [];
+        this.setLook(DEFAULT_EQUALIZER_LOOK);
         this.connect('notify::mapped', () => this._syncStepping());
         this.connect('destroy', () => this._stopStepping());
+    }
+
+    setLook({style, size, speed}) {
+        this._stopStepping();
+        this._stepMs = Math.round(EQUALIZER_STEP_MS * MOTION_SPEEDS[speed]);
+        const geometry = EQUALIZER_SIZES[size];
+        this.style = `spacing: ${geometry.gap}px;`;
+        this.destroy_all_children();
+        this._marks = [];
+        this._columns = [];
+        const columnOf = {bars: this._barOf, pixels: this._pixelsOf, dots: this._dotOf}[style];
+        for (let index = 0; index < EQUALIZER_BAR_COUNT; index++)
+            this._columns.push(columnOf.call(this, geometry));
+        this.setTint(this._tint);
+        this._syncStepping();
     }
 
     setPlaying(isPlaying) {
@@ -212,21 +243,87 @@ class PillEqualizer extends St.BoxLayout {
     }
 
     setTint(tint) {
-        for (const bar of this._bars)
-            bar.style = `background-color: rgb(${rgbTextOf(tint)});`;
+        this._tint = tint;
+        for (const mark of this._marks)
+            mark.style = tint ? `background-color: rgb(${rgbTextOf(tint)});` : null;
+    }
+
+    _markOf(extraClass, width, height) {
+        const mark = new St.Widget({style_class: `notch-equalizer-bar ${extraClass}`, width, height});
+        this._marks.push(mark);
+        return mark;
+    }
+
+    _barOf({width, height}) {
+        const bar = this._markOf('notch-equalizer-stretch', width, height);
+        bar.set({pivot_point: new Graphene.Point({x: 0.5, y: 1}), scale_y: EQUALIZER_MIN_SCALE});
+        this.add_child(bar);
+        return {
+            step: duration => bar.ease({
+                scale_y: randomBetween(EQUALIZER_MIN_SCALE, 1),
+                duration,
+                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+            }),
+            rest: () => {
+                bar.scale_y = EQUALIZER_MIN_SCALE;
+            },
+        };
+    }
+
+    // Pixels are listed bottom first, so a level of n lights the n lowest.
+    _pixelsOf({pixel}) {
+        const column = new St.BoxLayout({vertical: true, style: `spacing: ${EQUALIZER_PIXEL_GAP}px;`, y_align: Clutter.ActorAlign.END});
+        const pixels = [];
+        for (let row = 0; row < EQUALIZER_PIXEL_ROWS; row++) {
+            const square = this._markOf('notch-equalizer-pixel', pixel, pixel);
+            column.insert_child_at_index(square, 0);
+            pixels.push(square);
+        }
+        this.add_child(column);
+        const opacityOf = (row, level) => row < level ? 255 : EQUALIZER_DIM_OPACITY;
+        const rest = () => pixels.forEach((square, row) => {
+            square.opacity = opacityOf(row, 1);
+        });
+        rest();
+        return {
+            step: duration => {
+                const level = 1 + Math.floor(Math.random() * EQUALIZER_PIXEL_ROWS);
+                pixels.forEach((square, row) => square.ease({
+                    opacity: opacityOf(row, level),
+                    duration,
+                    mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                }));
+            },
+            rest,
+        };
+    }
+
+    _dotOf({width, height}) {
+        const dotSize = width + 2;
+        const lowest = height - dotSize;
+        const column = new St.Widget({width: dotSize, height});
+        const dot = this._markOf('notch-equalizer-dot', dotSize, dotSize);
+        dot.translation_y = lowest;
+        column.add_child(dot);
+        this.add_child(column);
+        return {
+            step: duration => dot.ease({
+                translation_y: Math.round(randomBetween(0, lowest)),
+                duration,
+                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+            }),
+            rest: () => {
+                dot.translation_y = lowest;
+            },
+        };
     }
 
     _syncStepping() {
         const shouldStep = this.visible && this.mapped;
         if (shouldStep && !this._stepTimeoutId) {
-            this._stepTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, EQUALIZER_STEP_MS, () => {
-                for (const bar of this._bars) {
-                    bar.ease({
-                        scale_y: randomBetween(EQUALIZER_MIN_SCALE, 1),
-                        duration: EQUALIZER_STEP_MS,
-                        mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
-                    });
-                }
+            this._stepTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._stepMs, () => {
+                for (const column of this._columns)
+                    column.step(this._stepMs);
                 return GLib.SOURCE_CONTINUE;
             });
         } else if (!shouldStep) {
@@ -239,9 +336,9 @@ class PillEqualizer extends St.BoxLayout {
             GLib.source_remove(this._stepTimeoutId);
             this._stepTimeoutId = 0;
         }
-        for (const bar of this._bars) {
-            bar.remove_all_transitions();
-            bar.scale_y = EQUALIZER_MIN_SCALE;
-        }
+        for (const mark of this._marks)
+            mark.remove_all_transitions();
+        for (const column of this._columns)
+            column.rest();
     }
 });

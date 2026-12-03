@@ -19,6 +19,7 @@ import {NotificationFeed} from './notifications.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
 
 const COMPACT_WIDTH = 190;
+const EQUALIZER_GAP = 10;
 const ALERT_WIDTH = 420;
 const ALERT_HEIGHT = 60;
 const EXPANDED_WIDTH = 640;
@@ -414,7 +415,26 @@ const NotchIsland = GObject.registerClass({
         this.add_child(this._expandedBox);
         // The blurred cover sits under every box and fades in with the expanded panel.
         this.insert_child_at_index(this._mediaView.backdrop, 0);
-        this._expandedBox.bind_property('opacity', this._mediaView.backdrop, 'opacity', GObject.BindingFlags.SYNC_CREATE);
+        this.insert_child_at_index(this._mediaView.particles, 1);
+        for (const layer of [this._mediaView.backdrop, this._mediaView.particles])
+            this._expandedBox.bind_property('opacity', layer, 'opacity', GObject.BindingFlags.SYNC_CREATE);
+        this._mediaView.connect('layout-changed', () => {
+            if (this._mode === 'expanded')
+                this._resize();
+        });
+        // While music plays, the closed pill shows a small equaliser just past the time and badge, on its own
+        // layer so the time stays put; it follows their width, so a 12-hour clock or a badge never overlaps it.
+        this._compactOverlay = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
+        const equalizer = this._mediaView.equalizer;
+        equalizer.set({x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.CENTER});
+        const placeEqualizer = () => {
+            equalizer.translation_x = Math.round(this._compactBox.width / 2 + EQUALIZER_GAP + equalizer.width / 2);
+        };
+        this._compactBox.connect('notify::width', placeEqualizer);
+        equalizer.connect('notify::width', placeEqualizer);
+        this._compactOverlay.add_child(equalizer);
+        this.add_child(this._compactOverlay);
+        this._compactBox.bind_property('opacity', this._compactOverlay, 'opacity', GObject.BindingFlags.SYNC_CREATE);
     }
 
     addMediaButton() {
@@ -429,6 +449,7 @@ const NotchIsland = GObject.registerClass({
         this._mediaView.visible = showsMedia;
         this._homeButton.reactive = showsMedia;
         this._mediaView.backdrop.visible = isMediaOnScreen;
+        this._mediaView.particles.visible = isMediaOnScreen;
         this._mediaView.setActive(isMediaOnScreen);
         this._syncPanelStyle();
     }
@@ -606,6 +627,7 @@ const NotchIsland = GObject.registerClass({
             box.visible = boxMode === mode;
         }
         this._boxOf(mode).opacity = 0;
+        this._compactOverlay.visible = mode === 'compact';
         if (mode === 'compact')
             this.remove_style_class_name('notch-open');
         else

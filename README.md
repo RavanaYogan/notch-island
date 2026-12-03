@@ -15,10 +15,15 @@ Done by Malan Amirtha Yogan
 - **Notifications**: the bell in the notch's hover panel opens a dropdown with every notification,
   newest first. Click one to open its app, x to dismiss it, or Clear all.
 - **Media player**: the music icon in the hover panel swaps the calendar, stats and notifications
-  for what is playing: song cover or video thumbnail, title, artist, previous, play/pause and next
-  (they jump 10 seconds on videos without a previous or next one), a progress bar you can click to
-  seek, and the sound slider. Click the time or the music icon to go back. Works
+  for what is playing: the song cover or full video thumbnail, title, artist, previous, play/pause
+  and next (they jump 10 seconds on videos without a previous or next one), a progress bar you can
+  click to seek, and the sound slider (click the speaker to mute), over soft particles drifting in
+  the cover's colours. When synced lyrics exist, three lines run along with the song between the
+  cover and the controls, with the title and artist below the cover. Click the time or the music
+  icon to go back. While music plays, the closed pill shows a small equaliser beside the time. Works
   with any player that supports MPRIS (Spotify, Rhythmbox, VLC, browsers playing YouTube and more).
+  Lyrics come from [lrclib.net](https://lrclib.net): when the media card opens, the song's title,
+  artist and length are sent there. Nothing is sent while the notch stays closed.
 - **Island alerts**: the notch pops open by itself for every new desktop notification, with the app
   icon, title, text and sound. Do Not Disturb and per-app notification settings are respected.
 - **Control Centre**: Wi-Fi, Ethernet and Bluetooth status (click Wi-Fi or Bluetooth to turn it on or

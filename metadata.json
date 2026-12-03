@@ -4,6 +4,6 @@
   "description": "Minimal MacBook-style notch for Linux that grows into a panel with clock, calendar, system stats and optional AI agent status, pops open on alerts and notifications, and adds a notification centre, a media player with synced lyrics, clipboard history and a control centre for network, Bluetooth, power modes, brightness, sound and power.",
   "shell-version": ["46"],
   "url": "https://github.com/RavanaYogan/notch-island",
-  "version": 6,
-  "version-name": "1.2"
+  "version": 7,
+  "version-name": "1.2.1"
 }

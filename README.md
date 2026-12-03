@@ -105,7 +105,7 @@ gnome-extensions install --force notch-island.zip
 git -C ~/.local/share/gnome-shell/extensions/notch-island@ravanayogan.github.io pull
 ```
 
-After restarting, check that the new version is running (for example `Version: 1.4 (9)`):
+After restarting, check that the new version is running (for example `Version: 1.5 (10)`):
 
 ```sh
 gnome-extensions info notch-island@ravanayogan.github.io

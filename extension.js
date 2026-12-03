@@ -147,6 +147,8 @@ const NotchIsland = GObject.registerClass({
         this._buildCompact();
         this._buildAlert();
         this._buildExpanded();
+        this._interfaceSettings.connectObject('changed::color-scheme', () => this._syncPanelStyle(), this);
+        this._syncPanelStyle();
 
         this._wallClock = new GnomeDesktop.WallClock({time_only: true});
         this._clockChangedId = this._wallClock.connect('notify::clock', () => this._updateClock());
@@ -428,6 +430,7 @@ const NotchIsland = GObject.registerClass({
         this._homeButton.reactive = showsMedia;
         this._mediaView.backdrop.visible = isMediaOnScreen;
         this._mediaView.setActive(isMediaOnScreen);
+        this._syncPanelStyle();
     }
 
     // Header icons with a dropdown share one menu manager, and every popup lines up with the header's right edge.
@@ -660,7 +663,18 @@ const NotchIsland = GObject.registerClass({
         }
     }
 
+    // In light mode the open home panel turns white; the closed pill, alerts and the media card stay black.
+    _syncPanelStyle() {
+        const isLightMode = this._interfaceSettings.get_string('color-scheme') !== 'prefer-dark';
+        const showsHome = this._mode === 'expanded' && !this._mediaButton.checked;
+        if (isLightMode && showsHome)
+            this.add_style_class_name('notch-light');
+        else
+            this.remove_style_class_name('notch-light');
+    }
+
     _onDestroy() {
+        this._interfaceSettings.disconnectObject(this);
         this._usageCancellable.cancel();
         this._clearTimeout('_alertTimeoutId');
         this._clearTimeout('_hoverTimeoutId');

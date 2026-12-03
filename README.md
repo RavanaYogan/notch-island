@@ -21,15 +21,15 @@ Done by Malan Amirtha Yogan
   with any player that supports MPRIS (Spotify, Rhythmbox, VLC, browsers playing YouTube and more).
 - **Island alerts**: the notch pops open by itself for every new desktop notification, with the app
   icon, title, text and sound. Do Not Disturb and per-app notification settings are respected.
-- **Control Centre**: an icon next to the bell in the notch's hover panel opens a panel
-  with Wi-Fi and Ethernet status (click Wi-Fi to turn it on or off, Ethernet opens network
-  settings), Dark Mode, Night Light and Do Not Disturb toggles, brightness and sound sliders with
-  decrease and increase buttons (click the speaker to mute), and Settings, Screenshot, Lock,
-  Suspend, Log Out and Power Off buttons. Brightness shows only on screens with a backlight (laptops).
-- **Clipboard**: a clipboard icon in the notch's hover panel keeps your last 20 copies, split into
-  Text, Links and Images tabs. Click an item to copy it again, pin it to keep it, or delete it;
-  Clear removes everything that is not pinned. History stays in memory only and is gone after
-  logout, and copies that password managers mark as secret are never saved.
+- **Control Centre**: Wi-Fi, Ethernet and Bluetooth status (click Wi-Fi or Bluetooth to turn it on or
+  off; tiles for hardware the machine lacks are hidden, and Bluetooth without an adapter opens its
+  settings), Dark Mode, Night Light and Airplane Mode toggles, power modes (Power Saver, Balanced,
+  Performance), brightness and sound sliders with decrease and increase buttons (click the speaker to
+  mute), Settings and Screenshot on the left, and Lock plus a Power dropdown (Power Off, Switch User,
+  Restart, Log Out) on the right. Brightness shows only on screens with a backlight (laptops).
+- **Light and dark**: the open panel follows the system style: black with grey buttons and white text
+  in dark mode, white with grey buttons and black text in light mode. The closed pill and the media
+  card stay black.
 - **AI panel (optional)**: appears only on machines that run a supported AI coding agent. Sessions
   show when a local tool writes `$XDG_RUNTIME_DIR/telegram-approve-status.json`, and usage shows
   when that file or the agent's command-line tool is present. Everyone else gets the notch without

@@ -68,17 +68,18 @@ function roundButtonOf(iconName, accessibleName) {
     });
 }
 
-function tileOf(iconName, title) {
+function tileOf(iconName, titleText) {
     const icon = new St.Icon({style_class: 'notch-cc-tile-icon', icon_name: iconName, y_align: Clutter.ActorAlign.CENTER});
+    const title = new St.Label({style_class: 'notch-cc-tile-title', text: titleText});
     const subtitle = new St.Label({style_class: 'notch-cc-tile-subtitle'});
     const texts = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-    texts.add_child(new St.Label({style_class: 'notch-cc-tile-title', text: title}));
+    texts.add_child(title);
     texts.add_child(subtitle);
     const content = new St.BoxLayout({style_class: 'notch-cc-tile-content', x_expand: true, x_align: Clutter.ActorAlign.START});
     content.add_child(icon);
     content.add_child(texts);
     const button = new St.Button({style_class: 'notch-cc-tile', can_focus: true, x_expand: true, y_expand: true, child: content});
-    return {button, icon, subtitle};
+    return {button, icon, title, subtitle};
 }
 
 function toggleOf(iconName, title) {
@@ -145,17 +146,18 @@ class ControlCentre extends PanelMenu.Button {
 
     _buildNetwork() {
         const column = new St.BoxLayout({style_class: 'notch-cc-column', vertical: true, x_expand: true});
-        this._wifiTile = tileOf('network-wireless-signal-none-symbolic', 'Wi-Fi');
-        this._wifiTile.button.connect('clicked', () => {
-            if (this._client)
+        // One tile for the connection in use: Wi-Fi with its network name, or Ethernet while a cable carries it.
+        this._networkTile = tileOf('network-wireless-signal-none-symbolic', 'Wi-Fi');
+        this._isOnEthernet = false;
+        this._networkTile.button.connect('clicked', () => {
+            if (this._isOnEthernet)
+                this._openSettings('network');
+            else if (this._client)
                 this._client.wireless_enabled = !this._client.wireless_enabled;
         });
-        this._ethernetTile = tileOf('network-wired-symbolic', 'Ethernet');
-        this._ethernetTile.button.connect('clicked', () => this._openSettings('network'));
         this._bluetoothTile = tileOf('bluetooth-disabled-symbolic', 'Bluetooth');
         this._bluetoothTile.button.connect('clicked', () => this._toggleBluetooth());
-        column.add_child(this._wifiTile.button);
-        column.add_child(this._ethernetTile.button);
+        column.add_child(this._networkTile.button);
         column.add_child(this._bluetoothTile.button);
         this._syncNetwork();
         return column;
@@ -404,8 +406,24 @@ class ControlCentre extends PanelMenu.Button {
         const wifiDevices = devices.filter(device => device.device_type === NM.DeviceType.WIFI);
         const ethernetDevices = devices.filter(device => device.device_type === NM.DeviceType.ETHERNET);
         const isActivated = device => device.state === NM.DeviceState.ACTIVATED;
-
+        const ethernetDevice = ethernetDevices.find(isActivated);
         const wifiDevice = wifiDevices.find(isActivated);
+        const tile = this._networkTile;
+
+        // With both up, the primary connection decides; a machine without Wi-Fi always shows its cable.
+        const primaryType = this._client?.primary_connection?.type;
+        const hasOnlyEthernet = this._client !== null && wifiDevices.length === 0 && ethernetDevices.length > 0;
+        this._isOnEthernet = hasOnlyEthernet ||
+            (ethernetDevice !== undefined && (!wifiDevice || primaryType === '802-3-ethernet'));
+        if (this._isOnEthernet) {
+            tile.title.text = 'Ethernet';
+            tile.subtitle.text = ethernetDevice ? 'Connected' : 'Disconnected';
+            tile.icon.icon_name = ethernetDevice ? 'network-wired-symbolic' : 'network-wired-disconnected-symbolic';
+            tile.button.checked = ethernetDevice !== undefined;
+            tile.button.visible = true;
+            return;
+        }
+
         const accessPoint = wifiDevice?.active_access_point;
         const isWifiEnabled = this._client?.wireless_enabled ?? false;
         let wifiStatus = 'Not connected';
@@ -419,22 +437,12 @@ class ControlCentre extends PanelMenu.Button {
             wifiStatus = NM.utils_ssid_to_utf8(accessPoint.get_ssid()?.get_data() ?? []) || 'Connected';
             wifiIcon = wifiSignalIconOf(accessPoint.strength);
         }
-        this._wifiTile.subtitle.text = wifiStatus;
-        this._wifiTile.icon.icon_name = wifiIcon;
-        this._wifiTile.button.checked = isWifiEnabled && wifiDevices.length > 0;
+        tile.title.text = 'Wi-Fi';
+        tile.subtitle.text = wifiStatus;
+        tile.icon.icon_name = wifiIcon;
+        tile.button.checked = isWifiEnabled && wifiDevices.length > 0;
         // A tile for hardware the machine does not have would only be a dead button.
-        this._wifiTile.button.visible = !this._client || wifiDevices.length > 0;
-
-        const ethernetDevice = ethernetDevices.find(isActivated);
-        let ethernetStatus = 'Disconnected';
-        if (!this._client)
-            ethernetStatus = 'Unavailable';
-        else if (ethernetDevice)
-            ethernetStatus = 'Connected';
-        this._ethernetTile.subtitle.text = ethernetStatus;
-        this._ethernetTile.icon.icon_name = ethernetDevice ? 'network-wired-symbolic' : 'network-wired-disconnected-symbolic';
-        this._ethernetTile.button.checked = ethernetDevice !== undefined;
-        this._ethernetTile.button.visible = !this._client || ethernetDevices.length > 0;
+        tile.button.visible = !this._client || wifiDevices.length > 0;
     }
 
     _connectBluetooth() {

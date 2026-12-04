@@ -1,23 +1,11 @@
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Graphene from 'gi://Graphene';
-import Soup from 'gi://Soup?version=3.0';
 import St from 'gi://St';
 
 import {EQUALIZER_SIZES, MOTION_SPEEDS, PARTICLE_AMOUNTS} from './settings.js';
 
-Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
-
-const LYRICS_SEARCH_URL = 'https://lrclib.net/api/search';
-const LYRICS_USER_AGENT = 'Notch Island (https://github.com/RavanaYogan/notch-island)';
-const LYRICS_TIMEOUT_SECONDS = 10;
-const LYRICS_CACHE_SIZE = 50;
-const LENGTH_TOLERANCE_SECONDS = 4;
-const LYRIC_TIMESTAMP = /\[(\d+):(\d+(?:\.\d+)?)\]/g;
-const TITLE_NOISE = /\s*[([][^)\]]*(official|video|audio|lyric|visuali[sz]er|remaster|hd|4k|mv)[^)\]]*[)\]]/gi;
-const FEATURING = /\s+(ft\.?|feat\.?|featuring)\s+.*$/i;
 const PARTICLE_MIN_MS = 5000;
 const PARTICLE_MAX_MS = 9000;
 // Fields shorter than this, such as the settings preview, scale the rise down so dots stay in view.
@@ -28,8 +16,12 @@ const EQUALIZER_MIN_SCALE = 0.2;
 const EQUALIZER_PIXEL_ROWS = 4;
 const EQUALIZER_PIXEL_GAP = 1;
 const EQUALIZER_DIM_OPACITY = 50;
+const ISLAND_BAR_COUNT = 6;
+const ISLAND_EXTRA_HEIGHT = 4;
+const ISLAND_MIN_SCALE = 0.3;
+const ISLAND_STEP_SHARE = 0.5;
 const DEFAULT_PARTICLE_LOOK = {amount: 'normal', speed: 'normal'};
-const DEFAULT_EQUALIZER_LOOK = {style: 'bars', size: 'medium', speed: 'normal'};
+const DEFAULT_EQUALIZER_LOOK = {style: 'island', size: 'medium', speed: 'normal'};
 
 function randomBetween(low, high) {
     return low + Math.random() * (high - low);
@@ -37,82 +29,6 @@ function randomBetween(low, high) {
 
 function rgbTextOf(tint) {
     return tint ? tint.map(channel => Math.round(channel * 255)).join(', ') : '255, 255, 255';
-}
-
-// LRC lines look like "[01:02.50] words"; a line may carry several timestamps.
-function parseSyncedLyrics(lyricsText) {
-    const lines = [];
-    for (const rawLine of lyricsText.split('\n')) {
-        const timestamps = [...rawLine.matchAll(LYRIC_TIMESTAMP)];
-        const words = rawLine.replace(LYRIC_TIMESTAMP, '').trim();
-        for (const [, minutes, seconds] of timestamps)
-            lines.push({time: (Number(minutes) * 60 + Number(seconds)) * 1e6, text: words || '♪'});
-    }
-    return lines.sort((first, second) => first.time - second.time);
-}
-
-// Video titles such as "Artist - Song (Official Video) ft. X" are trimmed down to the song name.
-function cleanTitleOf(title) {
-    return title.replace(TITLE_NOISE, '').replace(FEATURING, '').trim();
-}
-
-// Synced lyrics from lrclib.net, looked up by title, artist and length and cached per track.
-export class LyricsSource {
-    constructor() {
-        this._session = new Soup.Session({user_agent: LYRICS_USER_AGENT, timeout: LYRICS_TIMEOUT_SECONDS});
-        this._cache = new Map();
-    }
-
-    async find({title, artist, length}, cancellable) {
-        const cacheKey = `${artist}\n${title}`;
-        if (this._cache.has(cacheKey))
-            return this._cache.get(cacheKey);
-        const songTitle = cleanTitleOf(title);
-        const queries = [];
-        if (artist)
-            queries.push({track_name: songTitle, artist_name: artist});
-        const [titleArtist, titleSong] = songTitle.split(/\s+[-–]\s+/);
-        if (titleSong)
-            queries.push({track_name: titleSong, artist_name: titleArtist});
-        queries.push({q: titleSong ? `${titleArtist} ${titleSong}` : songTitle});
-
-        let lines = null;
-        for (const query of queries) {
-            const match = this._bestMatchOf(await this._search(query, cancellable), length / 1e6);
-            if (match) {
-                lines = parseSyncedLyrics(match.syncedLyrics);
-                break;
-            }
-        }
-        this._cache.set(cacheKey, lines);
-        if (this._cache.size > LYRICS_CACHE_SIZE)
-            this._cache.delete(this._cache.keys().next().value);
-        return lines;
-    }
-
-    async _search(query, cancellable) {
-        const parameters = Object.entries(query).map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('&');
-        const message = Soup.Message.new('GET', `${LYRICS_SEARCH_URL}?${parameters}`);
-        const bytes = await this._session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, cancellable);
-        if (message.get_status() !== Soup.Status.OK)
-            return [];
-        const results = JSON.parse(new TextDecoder().decode(bytes.get_data()));
-        return Array.isArray(results) ? results : [];
-    }
-
-    _bestMatchOf(results, lengthSeconds) {
-        const synced = results.filter(result => result.syncedLyrics && !result.instrumental);
-        const closeEnough = lengthSeconds > 0
-            ? synced.filter(result => Math.abs(result.duration - lengthSeconds) <= LENGTH_TOLERANCE_SECONDS)
-            : synced;
-        return closeEnough.sort((first, second) =>
-            Math.abs(first.duration - lengthSeconds) - Math.abs(second.duration - lengthSeconds))[0] ?? null;
-    }
-
-    destroy() {
-        this._session.abort();
-        this._cache.clear();
-    }
 }
 
 // Small dots drifting up and fading behind the media card; moved by transforms only, so nothing is relaid out.
@@ -225,7 +141,8 @@ class ParticleField extends St.Widget {
 });
 
 // The closed pill's equaliser: columns glide slowly to new levels while music plays and the pill is on screen.
-// Bars stretch, pixels light up from the bottom and dots bounce.
+// Island bars pulse from their middle in a gradient of the cover's colours, bars stretch, pixels light up from
+// the bottom and dots bounce.
 export const PillEqualizer = GObject.registerClass(
 class PillEqualizer extends St.BoxLayout {
     _init() {
@@ -234,6 +151,8 @@ class PillEqualizer extends St.BoxLayout {
         this._isEnabled = true;
         this._stepTimeoutId = 0;
         this._tint = null;
+        this._gradient = null;
+        this._style = DEFAULT_EQUALIZER_LOOK.style;
         this._marks = [];
         this._columns = [];
         this.setLook(DEFAULT_EQUALIZER_LOOK);
@@ -243,16 +162,19 @@ class PillEqualizer extends St.BoxLayout {
 
     setLook({style, size, speed}) {
         this._stopStepping();
-        this._stepMs = Math.round(EQUALIZER_STEP_MS * MOTION_SPEEDS[speed]);
+        this._style = style;
+        const stepShare = style === 'island' ? ISLAND_STEP_SHARE : 1;
+        this._stepMs = Math.round(EQUALIZER_STEP_MS * MOTION_SPEEDS[speed] * stepShare);
         const geometry = EQUALIZER_SIZES[size];
         this.style = `spacing: ${geometry.gap}px;`;
         this.destroy_all_children();
         this._marks = [];
         this._columns = [];
-        const columnOf = {bars: this._barOf, pixels: this._pixelsOf, dots: this._dotOf}[style];
-        for (let index = 0; index < EQUALIZER_BAR_COUNT; index++)
+        const columnOf = {island: this._islandBarOf, bars: this._barOf, pixels: this._pixelsOf, dots: this._dotOf}[style];
+        const columnCount = style === 'island' ? ISLAND_BAR_COUNT : EQUALIZER_BAR_COUNT;
+        for (let index = 0; index < columnCount; index++)
             this._columns.push(columnOf.call(this, geometry));
-        this.setTint(this._tint);
+        this._paintMarks();
         this._syncStepping();
     }
 
@@ -273,14 +195,47 @@ class PillEqualizer extends St.BoxLayout {
 
     setTint(tint) {
         this._tint = tint;
-        for (const mark of this._marks)
-            mark.style = tint ? `background-color: rgb(${rgbTextOf(tint)});` : null;
+        this._paintMarks();
+    }
+
+    // Two colours from the cover's left and right halves, blended across the island bars.
+    setGradient(gradient) {
+        this._gradient = gradient;
+        this._paintMarks();
+    }
+
+    _paintMarks() {
+        const lastIndex = Math.max(this._marks.length - 1, 1);
+        this._marks.forEach((mark, index) => {
+            let color = this._tint;
+            if (this._style === 'island' && this._gradient) {
+                const [from, to] = this._gradient;
+                color = from.map((channel, channelIndex) => channel + (to[channelIndex] - channel) * index / lastIndex);
+            }
+            mark.style = color ? `background-color: rgb(${rgbTextOf(color)});` : null;
+        });
     }
 
     _markOf(extraClass, width, height) {
         const mark = new St.Widget({style_class: `notch-equalizer-bar ${extraClass}`, width, height});
         this._marks.push(mark);
         return mark;
+    }
+
+    _islandBarOf({width, height}) {
+        const bar = this._markOf('notch-equalizer-island', width, height + ISLAND_EXTRA_HEIGHT);
+        bar.set({pivot_point: new Graphene.Point({x: 0.5, y: 0.5}), scale_y: ISLAND_MIN_SCALE, y_align: Clutter.ActorAlign.CENTER});
+        this.add_child(bar);
+        return {
+            step: duration => bar.ease({
+                scale_y: randomBetween(ISLAND_MIN_SCALE, 1),
+                duration,
+                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+            }),
+            rest: () => {
+                bar.scale_y = ISLAND_MIN_SCALE;
+            },
+        };
     }
 
     _barOf({width, height}) {

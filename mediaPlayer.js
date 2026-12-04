@@ -13,7 +13,7 @@ import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
 import {clampLevel, volumeIconOf} from './controlCentre.js';
 import {croppedPixbufOf, paintSurface, surfaceFromPixbuf, traceRoundedRectangle} from './drawing.js';
-import {LyricsSource, ParticleField, PillEqualizer} from './mediaVisuals.js';
+import {ParticleField, PillEqualizer} from './mediaVisuals.js';
 
 Gio._promisify(Gio.DBusProxy.prototype, 'call');
 Gio._promisify(Gio.File.prototype, 'load_bytes_async');
@@ -46,6 +46,8 @@ const PLAYER_INTERFACE_XML = `<node>
     <property name="CanGoNext" type="b" access="read"/>
     <property name="CanGoPrevious" type="b" access="read"/>
     <property name="CanSeek" type="b" access="read"/>
+    <property name="LoopStatus" type="s" access="readwrite"/>
+    <property name="Shuffle" type="b" access="readwrite"/>
   </interface>
 </node>`;
 const BusProxy = Gio.DBusProxy.makeProxyWrapper(BUS_INTERFACE_XML);
@@ -60,9 +62,9 @@ const PLAYER_INTERFACE = 'org.mpris.MediaPlayer2.Player';
 const MUSIC_ICON = 'audio-x-generic-symbolic';
 const DECODE_PIXELS = 512;
 const COVER_PIXELS = 256;
-const COVER_HEIGHT = 104;
+const COVER_HEIGHT = 56;
 const MAX_COVER_ASPECT = 16 / 9;
-const COVER_RADIUS = 16;
+const COVER_RADIUS = 12;
 const BACKDROP_RADIUS = 26;
 const BACKDROP_BAND_SHARE = 0.5;
 const BACKDROP_COLUMNS = 4;
@@ -73,19 +75,23 @@ const BACKDROP_BRIGHTNESS = 0.6;
 const BACKDROP_MAX_LUMINANCE = 0.3;
 const SKIP_MICROSECONDS = 10000000;
 const TINT_WHITE_SHARE = 0.55;
-const LINE_WIDTH = 3;
-const WAVE_AMPLITUDE = 3;
-const WAVE_LENGTH = 18;
-const REMAINING_GAP = 8;
-const THUMB_HALF_HEIGHT = 7;
+const LINE_WIDTH = 4;
 const POSITION_POLL_MS = 1000;
-const LYRIC_TICK_MS = 250;
-const LYRIC_LEAD_MICROSECONDS = 200000;
-const LYRIC_SLIDE_MS = 220;
 const SWIPE_THRESHOLD = 4;
 const SWIPE_RESET_MS = 400;
 const SWITCH_SLIDE_DISTANCE = 40;
 const SWITCH_SLIDE_MS = 240;
+// Repeat steps through MPRIS loop states the way music apps do: off, the whole list, then the one song.
+const NEXT_LOOP_STATUS = {None: 'Playlist', Playlist: 'Track', Track: 'None'};
+const LOOP_ICONS = {None: 'media-playlist-repeat-symbolic', Playlist: 'media-playlist-repeat-symbolic', Track: 'media-playlist-repeat-song-symbolic'};
+const LOOP_NAMES = {None: 'Repeat off', Playlist: 'Repeat all', Track: 'Repeat this song'};
+const COLOR_SAMPLE_PIXELS = 16;
+const CHROMA_FLOOR = 0.04;
+const NOTCH_COLOR_PEAK = 0.32;
+const NOTCH_COLOR_ALPHA = 0.82;
+const GRADIENT_WHITE_SHARE = 0.2;
+const PILL_COVER_SIZE = 24;
+const PILL_COVER_RADIUS = 6;
 
 function isCancelled(error) {
     return error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED) ?? false;
@@ -117,6 +123,45 @@ function appOf(desktopEntry, identity, busName) {
             return app;
     }
     return null;
+}
+
+// Average colours of the cover's left and right halves, with colourful pixels counting more than
+// greys, so a bright detail on a dull cover still sets the colour.
+function paletteOf(coverPixbuf) {
+    const sample = coverPixbuf.scale_simple(COLOR_SAMPLE_PIXELS, COLOR_SAMPLE_PIXELS, GdkPixbuf.InterpType.BILINEAR);
+    const pixels = sample.get_pixels();
+    const averageOf = (fromColumn, toColumn) => {
+        const sum = [0, 0, 0];
+        let totalWeight = 0;
+        for (let row = 0; row < COLOR_SAMPLE_PIXELS; row++) {
+            for (let column = fromColumn; column < toColumn; column++) {
+                const offset = row * sample.rowstride + column * sample.n_channels;
+                const color = [pixels[offset], pixels[offset + 1], pixels[offset + 2]].map(channel => channel / 255);
+                const weight = Math.max(...color) - Math.min(...color) + CHROMA_FLOOR;
+                color.forEach((channel, index) => {
+                    sum[index] += channel * weight;
+                });
+                totalWeight += weight;
+            }
+        }
+        return sum.map(channel => channel / totalWeight);
+    };
+    const half = COLOR_SAMPLE_PIXELS / 2;
+    return {left: averageOf(0, half), right: averageOf(half, COLOR_SAMPLE_PIXELS)};
+}
+
+// The same hue with its brightest channel at the given level.
+function withPeakOf(color, peak) {
+    const top = Math.max(...color, 0.01);
+    return color.map(channel => channel * peak / top);
+}
+
+function vividOf(color) {
+    return withPeakOf(color, 1).map(channel => channel * (1 - GRADIENT_WHITE_SHARE) + GRADIENT_WHITE_SHARE);
+}
+
+function cssColorOf(color, alpha) {
+    return `rgba(${color.map(channel => Math.round(channel * 255)).join(', ')}, ${alpha})`;
 }
 
 function controlButtonOf(iconName, accessibleName, iconSize) {
@@ -161,6 +206,32 @@ class MprisPlayer {
 
     get canSeekBy() {
         return this._playerProxy?.CanSeek ?? false;
+    }
+
+    // Null when the player does not offer repeat or shuffle, as most browsers do not.
+    get loopStatus() {
+        const loopStatus = this._playerProxy?.LoopStatus;
+        return loopStatus in NEXT_LOOP_STATUS ? loopStatus : null;
+    }
+
+    get shuffle() {
+        return typeof this._playerProxy?.Shuffle === 'boolean' ? this._playerProxy.Shuffle : null;
+    }
+
+    cycleLoopStatus() {
+        if (this.loopStatus !== null)
+            this._setProperty('LoopStatus', new GLib.Variant('s', NEXT_LOOP_STATUS[this.loopStatus]));
+    }
+
+    toggleShuffle() {
+        if (this.shuffle !== null)
+            this._setProperty('Shuffle', new GLib.Variant('b', !this.shuffle));
+    }
+
+    _setProperty(name, value) {
+        this._playerProxy.call('org.freedesktop.DBus.Properties.Set',
+            new GLib.Variant('(ssv)', [PLAYER_INTERFACE, name, value]), Gio.DBusCallFlags.NONE, -1, this._cancellable)
+            .catch(setError => warnUnlessCancelled(`setting ${name} on ${this.busName}`, setError));
     }
 
     async _connect() {
@@ -312,9 +383,9 @@ class MediaPlayers {
     }
 }
 
-// The notch's media card: cover or video thumbnail, track, synced lyrics, controls, wavy progress and volume.
+// The notch's media card: cover, track and equaliser on top, the progress bar, the controls, then volume.
 export const MediaView = GObject.registerClass({
-    Signals: {'layout-changed': {}},
+    Signals: {'layout-changed': {}, 'look-changed': {}},
 }, class MediaView extends St.BoxLayout {
     _init() {
         super._init({style_class: 'notch-media', vertical: true, x_expand: true, reactive: true});
@@ -328,20 +399,18 @@ export const MediaView = GObject.registerClass({
         this._positionTime = 0;
         this._isActive = false;
         this._pollTimeoutId = 0;
-        this._lyricsSource = new LyricsSource();
-        this._lyricsEnabled = true;
         this._particlesEnabled = true;
-        this._lyrics = null;
-        this._lyricsKey = null;
-        this._lyricsCancellable = null;
-        this._lyricIndex = null;
-        this._lyricTimeoutId = 0;
         this._coverUrl = null;
         this._coverSerial = 0;
         this._coverSurface = null;
         this._backdropSurface = null;
         this._backdropBrightness = BACKDROP_BRIGHTNESS;
         this._tint = null;
+        // Deep, slightly see-through shades of the cover's left and right colours for the closed pill; null
+        // without a cover.
+        this.notchGradient = null;
+        this.isPlaying = false;
+        this._isPillCoverAllowed = true;
         this._fallbackBadgeIcon = Gio.ThemedIcon.new(MUSIC_ICON);
         this._cancellable = new Gio.Cancellable();
 
@@ -351,16 +420,15 @@ export const MediaView = GObject.registerClass({
         // Also placed by the notch: drifting dots over the backdrop, and the closed pill's equaliser.
         this.particles = new ParticleField();
         this.equalizer = new PillEqualizer();
+        this.pillCover = this._buildPillCover();
+        // The card shows the same equaliser beside the track.
+        this._cardEqualizer = new PillEqualizer();
+        this._cardEqualizer.y_align = Clutter.ActorAlign.CENTER;
 
         this.add_child(this._buildTrackRow());
-        this.add_child(this._texts);
-        this._progress = new St.DrawingArea({style_class: 'notch-media-progress', reactive: true, x_expand: true});
-        this._progress.connect('repaint', area => this._paintProgress(area));
-        this._progress.connect('button-press-event', (_actor, event) => this._seekToPointer(event));
-        this.add_child(this._progress);
+        this.add_child(this._buildProgressRow());
+        this.add_child(this._buildControls());
         this.add_child(this._buildBottomRow());
-        this._playerTabs = new St.BoxLayout({style_class: 'notch-media-players', x_align: Clutter.ActorAlign.CENTER, visible: false});
-        this.add_child(this._playerTabs);
         this.connect('scroll-event', (_actor, event) => this._onScroll(event));
 
         this._players = new MediaPlayers(() => this._sync());
@@ -380,35 +448,47 @@ export const MediaView = GObject.registerClass({
         this._syncPolling();
         this._fetchPosition();
         this._syncParticles();
-        this._requestLyrics();
-        this._syncLyricTicking();
     }
 
     // Feature switches from the notch's settings.
-    setFeatures({lyrics, particles, equalizer}) {
+    setFeatures({particles, equalizer: isEqualizerOn}) {
         this._particlesEnabled = particles;
-        this.equalizer.setEnabled(equalizer);
-        if (this._lyricsEnabled !== lyrics) {
-            this._lyricsEnabled = lyrics;
-            this._lyricsCancellable?.cancel();
-            this._lyricsKey = null;
-            this._setLyrics(null);
-        }
+        for (const equalizer of this._equalizers())
+            equalizer.setEnabled(isEqualizerOn);
         this._syncParticles();
-        this._requestLyrics();
     }
 
-    _buildLyrics() {
-        this._lyricsBox = new St.BoxLayout({style_class: 'notch-media-lyrics', vertical: true, x_expand: true, visible: false});
-        this._previousLyric = new St.Label({style_class: 'notch-media-lyric', x_align: Clutter.ActorAlign.CENTER});
-        this._currentLyric = new St.Label({style_class: 'notch-media-lyric notch-media-lyric-current', x_align: Clutter.ActorAlign.CENTER});
-        // A long current line wraps instead of being cut off.
-        this._currentLyric.clutter_text.set({line_wrap: true, ellipsize: 0});
-        this._nextLyric = new St.Label({style_class: 'notch-media-lyric', x_align: Clutter.ActorAlign.CENTER});
-        this._lyricsBox.add_child(this._previousLyric);
-        this._lyricsBox.add_child(this._currentLyric);
-        this._lyricsBox.add_child(this._nextLyric);
-        return this._lyricsBox;
+    setEqualizerLook(look) {
+        for (const equalizer of this._equalizers())
+            equalizer.setLook(look);
+    }
+
+    _equalizers() {
+        return [this.equalizer, this._cardEqualizer];
+    }
+
+    // The closed pill's small cover, or the player's app icon when the track has no art.
+    _buildPillCover() {
+        this._pillCoverArt = new St.DrawingArea({style_class: 'notch-pill-cover'});
+        this._pillCoverArt.connect('repaint', area => this._paintPillCover(area));
+        this._pillCoverIcon = new St.Icon({style_class: 'notch-pill-cover-icon', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+        const stack = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER, visible: false});
+        stack.add_child(this._pillCoverArt);
+        stack.add_child(this._pillCoverIcon);
+        return stack;
+    }
+
+    // The notch hides the pill cover while a timer or transfer takes that side of the pill.
+    setPillCoverAllowed(isAllowed) {
+        this._isPillCoverAllowed = isAllowed;
+        this._syncPillCover();
+    }
+
+    _syncPillCover() {
+        this.pillCover.visible = this.isPlaying && this._isPillCoverAllowed;
+        this._pillCoverArt.visible = this._coverSurface !== null;
+        this._pillCoverIcon.visible = this._coverSurface === null;
+        this._pillCoverIcon.gicon = this._player?.app?.get_icon() ?? this._fallbackBadgeIcon;
     }
 
     _buildTrackRow() {
@@ -426,8 +506,8 @@ export const MediaView = GObject.registerClass({
             y_expand: true,
             x_align: Clutter.ActorAlign.END,
             y_align: Clutter.ActorAlign.END,
-            translation_x: 6,
-            translation_y: 6,
+            translation_x: 4,
+            translation_y: 4,
         });
         const coverStack = new St.Widget({layout_manager: new Clutter.BinLayout()});
         coverStack.add_child(this._cover);
@@ -441,40 +521,63 @@ export const MediaView = GObject.registerClass({
         });
         coverButton.connect('clicked', () => this._player?.raise());
 
-        // The title and artist sit in their own row under the cover; lyrics take the middle of the top row.
-        this._texts = new St.BoxLayout({style_class: 'notch-media-texts', vertical: true, x_expand: true});
+        const texts = new St.BoxLayout({style_class: 'notch-media-texts', vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         this._titleLabel = new St.Label({style_class: 'notch-media-title'});
         this._artistLabel = new St.Label({style_class: 'notch-media-artist'});
-        this._texts.add_child(this._titleLabel);
-        this._texts.add_child(this._artistLabel);
-        const middle = new St.BoxLayout({x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        middle.add_child(this._buildLyrics());
-
-        const controls = new St.BoxLayout({style_class: 'notch-media-controls', y_align: Clutter.ActorAlign.CENTER});
-        this._previousButton = controlButtonOf('media-seek-backward-symbolic', 'Previous', 24);
-        this._previousButton.connect('clicked', () => this._skip(-1));
-        this._playPauseButton = controlButtonOf('media-playback-start-symbolic', 'Play', 32);
-        this._playPauseButton.connect('clicked', () => this._player?.playPause());
-        this._nextButton = controlButtonOf('media-seek-forward-symbolic', 'Next', 24);
-        this._nextButton.connect('clicked', () => this._skip(1));
-        controls.add_child(this._previousButton);
-        controls.add_child(this._playPauseButton);
-        controls.add_child(this._nextButton);
+        texts.add_child(this._titleLabel);
+        texts.add_child(this._artistLabel);
 
         const row = new St.BoxLayout({style_class: 'notch-media-track'});
         row.add_child(coverButton);
-        row.add_child(middle);
-        row.add_child(controls);
+        row.add_child(texts);
+        row.add_child(this._cardEqualizer);
         return row;
     }
 
+    _buildProgressRow() {
+        this._elapsedLabel = new St.Label({style_class: 'notch-media-time', y_align: Clutter.ActorAlign.CENTER});
+        this._remainingLabel = new St.Label({style_class: 'notch-media-time notch-media-remaining', y_align: Clutter.ActorAlign.CENTER});
+        this._progress = new St.DrawingArea({style_class: 'notch-media-progress', reactive: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        this._progress.connect('repaint', area => this._paintProgress(area));
+        this._progress.connect('button-press-event', (_actor, event) => this._seekToPointer(event));
+        const row = new St.BoxLayout({style_class: 'notch-media-progress-row'});
+        row.add_child(this._elapsedLabel);
+        row.add_child(this._progress);
+        row.add_child(this._remainingLabel);
+        return row;
+    }
+
+    // Shuffle at the left edge, repeat at the right and the playback buttons in the exact middle, whichever
+    // of the edge buttons the player offers.
+    _buildControls() {
+        this._shuffleButton = controlButtonOf('media-playlist-shuffle-symbolic', 'Shuffle', 16);
+        this._shuffleButton.add_style_class_name('notch-media-mode');
+        this._shuffleButton.set({x_expand: true, x_align: Clutter.ActorAlign.START});
+        this._shuffleButton.connect('clicked', () => this._player?.toggleShuffle());
+        this._repeatButton = controlButtonOf(LOOP_ICONS.None, LOOP_NAMES.None, 16);
+        this._repeatButton.add_style_class_name('notch-media-mode');
+        this._repeatButton.set({x_expand: true, x_align: Clutter.ActorAlign.END});
+        this._repeatButton.connect('clicked', () => this._player?.cycleLoopStatus());
+        this._previousButton = controlButtonOf('media-seek-backward-symbolic', 'Previous', 22);
+        this._previousButton.connect('clicked', () => this._skip(-1));
+        this._playPauseButton = controlButtonOf('media-playback-start-symbolic', 'Play', 28);
+        this._playPauseButton.connect('clicked', () => this._player?.playPause());
+        this._nextButton = controlButtonOf('media-seek-forward-symbolic', 'Next', 22);
+        this._nextButton.connect('clicked', () => this._skip(1));
+        const playback = new St.BoxLayout({style_class: 'notch-media-controls', x_expand: true, x_align: Clutter.ActorAlign.CENTER});
+        playback.add_child(this._previousButton);
+        playback.add_child(this._playPauseButton);
+        playback.add_child(this._nextButton);
+
+        const row = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true});
+        row.add_child(this._shuffleButton);
+        row.add_child(playback);
+        row.add_child(this._repeatButton);
+        return row;
+    }
+
+    // A short volume slider in the middle, with the player switcher at the end when more than one player has a track.
     _buildBottomRow() {
-        this._elapsedLabel = new St.Label({style_class: 'notch-media-time', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        this._remainingLabel = new St.Label({
-            style_class: 'notch-media-time notch-media-remaining',
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
         this._volumeIcon = new St.Icon({icon_name: 'audio-volume-high-symbolic', icon_size: 14});
         const muteButton = new St.Button({
             style_class: 'notch-media-mute',
@@ -489,15 +592,20 @@ export const MediaView = GObject.registerClass({
         this._volumeSlider.accessible_name = 'Volume';
         this._volumeSlider.y_align = Clutter.ActorAlign.CENTER;
         this._volumeSliderId = this._volumeSlider.connect('notify::value', () => this._setVolume(this._volumeSlider.value));
-        this._volumeBox = new St.BoxLayout({style_class: 'notch-media-volume-box'});
+        this._volumeBox = new St.BoxLayout({style_class: 'notch-media-volume-box', x_expand: true, x_align: Clutter.ActorAlign.CENTER});
         this._volumeBox.add_child(muteButton);
         this._volumeBox.add_child(this._volumeSlider);
+        this._playerTabs = new St.BoxLayout({style_class: 'notch-media-players', x_align: Clutter.ActorAlign.CENTER, visible: false});
 
-        const row = new St.BoxLayout({style_class: 'notch-media-bottom'});
-        row.add_child(this._elapsedLabel);
-        row.add_child(this._volumeBox);
-        row.add_child(this._remainingLabel);
-        return row;
+        this._bottomRow = new St.BoxLayout({style_class: 'notch-media-bottom'});
+        this._bottomRow.add_child(this._volumeBox);
+        this._bottomRow.add_child(this._playerTabs);
+        return this._bottomRow;
+    }
+
+    _syncBottomRow() {
+        this._bottomRow.visible = this._volumeBox.visible || this._playerTabs.visible;
+        this._playerTabs.x_expand = !this._volumeBox.visible;
     }
 
     // A player picked by swiping stays on the card until another player starts playing.
@@ -516,13 +624,14 @@ export const MediaView = GObject.registerClass({
             this._positionTime = GLib.get_monotonic_time();
         }
         const isPlaying = player?.status === 'Playing';
-        this.equalizer.setPlaying(isPlaying);
-        const trackKey = player?.title ? `${player.artist}\n${player.title}` : null;
-        if (trackKey !== this._lyricsKey) {
-            this._lyricsCancellable?.cancel();
-            this._lyricsKey = null;
-            this._setLyrics(null);
+        for (const equalizer of this._equalizers())
+            equalizer.setPlaying(isPlaying);
+        if (isPlaying !== this.isPlaying) {
+            this.isPlaying = isPlaying;
+            this.emit('look-changed');
         }
+        this._syncPillCover();
+        this._syncPlayModes(player);
         this._titleLabel.text = player?.title ?? 'Nothing playing';
         this._artistLabel.text = player ? player.artist || player.app?.get_name() || '' : 'Play a song or a video to see it here';
         this._badge.visible = player !== null;
@@ -540,8 +649,19 @@ export const MediaView = GObject.registerClass({
         this._fetchPosition();
         this._syncProgress();
         this._syncParticles();
-        this._requestLyrics();
-        this._syncLyricTicking();
+    }
+
+    // Shuffle and repeat show only for players that offer them, lit while on.
+    _syncPlayModes(player) {
+        const shuffle = player?.shuffle ?? null;
+        this._shuffleButton.visible = shuffle !== null;
+        this._shuffleButton.checked = shuffle === true;
+        this._shuffleButton.accessible_name = shuffle ? 'Shuffle on' : 'Shuffle off';
+        const loopStatus = player?.loopStatus ?? null;
+        this._repeatButton.visible = loopStatus !== null;
+        this._repeatButton.checked = loopStatus === 'Playlist' || loopStatus === 'Track';
+        this._repeatButton.child.icon_name = LOOP_ICONS[loopStatus ?? 'None'];
+        this._repeatButton.accessible_name = LOOP_NAMES[loopStatus ?? 'None'];
     }
 
     _syncPlayerTabs(players, shownPlayer) {
@@ -563,6 +683,7 @@ export const MediaView = GObject.registerClass({
             });
             this._playerTabs.add_child(tab);
         }
+        this._syncBottomRow();
         if (wasVisible !== this._playerTabs.visible)
             this.emit('layout-changed');
     }
@@ -630,76 +751,6 @@ export const MediaView = GObject.registerClass({
             this.particles.stop();
     }
 
-    // Lyrics are looked up only once the card is open, so closed-notch listening sends nothing anywhere.
-    _requestLyrics() {
-        const player = this._player;
-        if (!this._lyricsEnabled || !this._isActive || !player?.title || this._lyricsKey !== null)
-            return;
-        const lyricsKey = `${player.artist}\n${player.title}`;
-        this._lyricsKey = lyricsKey;
-        this._lyricsCancellable = new Gio.Cancellable();
-        this._lyricsSource.find(player, this._lyricsCancellable).then(lines => {
-            if (lyricsKey === this._lyricsKey)
-                this._setLyrics(lines);
-        }).catch(lyricsError => {
-            if (isCancelled(lyricsError))
-                return;
-            console.debug(`Notch Island: looking up lyrics failed: ${lyricsError.message}`);
-            if (lyricsKey === this._lyricsKey)
-                this._lyricsKey = null;
-        });
-    }
-
-    _setLyrics(lines) {
-        this._lyrics = lines?.length ? lines : null;
-        this._lyricIndex = null;
-        const hasLyrics = this._lyrics !== null;
-        if (this._lyricsBox.visible !== hasLyrics) {
-            this._lyricsBox.visible = hasLyrics;
-            this.emit('layout-changed');
-        }
-        this._syncLyricTicking();
-        this._syncLyricLine();
-    }
-
-    _syncLyricTicking() {
-        const shouldTick = this._isActive && this._lyrics !== null && this._player?.status === 'Playing';
-        if (shouldTick && !this._lyricTimeoutId) {
-            this._lyricTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, LYRIC_TICK_MS, () => {
-                this._syncLyricLine();
-                return GLib.SOURCE_CONTINUE;
-            });
-        } else if (!shouldTick && this._lyricTimeoutId) {
-            GLib.source_remove(this._lyricTimeoutId);
-            this._lyricTimeoutId = 0;
-        }
-    }
-
-    // Between the once-a-second position reads, playback time is counted forward locally.
-    _estimatedPosition() {
-        const elapsed = this._player?.status === 'Playing' ? GLib.get_monotonic_time() - this._positionTime : 0;
-        return this._position + elapsed;
-    }
-
-    _syncLyricLine() {
-        if (!this._lyrics)
-            return;
-        const position = this._estimatedPosition() + LYRIC_LEAD_MICROSECONDS;
-        const lineIndex = this._lyrics.findLastIndex(line => line.time <= position);
-        if (lineIndex === this._lyricIndex)
-            return;
-        const movesForward = this._lyricIndex !== null && lineIndex > this._lyricIndex;
-        this._lyricIndex = lineIndex;
-        this._previousLyric.text = this._lyrics[lineIndex - 1]?.text ?? '';
-        this._currentLyric.text = this._lyrics[lineIndex]?.text ?? '♪';
-        this._nextLyric.text = this._lyrics[lineIndex + 1]?.text ?? '';
-        if (movesForward) {
-            this._lyricsBox.remove_all_transitions();
-            this._lyricsBox.set({translation_y: 8, opacity: 120});
-            this._lyricsBox.ease({translation_y: 0, opacity: 255, duration: LYRIC_SLIDE_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-        }
-    }
-
     _skip(direction) {
         const player = this._player;
         if (!player)
@@ -735,7 +786,6 @@ export const MediaView = GObject.registerClass({
             this._position = position;
             this._positionTime = GLib.get_monotonic_time();
             this._syncProgress();
-            this._syncLyricLine();
         }).catch(positionError => {
             // Some players never report a position; the bar then stays at the start.
             if (!isCancelled(positionError))
@@ -760,7 +810,6 @@ export const MediaView = GObject.registerClass({
         this._position = clampLevel(localX / this._progress.width) * player.length;
         this._positionTime = GLib.get_monotonic_time();
         player.seekTo(this._position);
-        this._syncLyricLine();
         this._syncProgress();
         return Clutter.EVENT_STOP;
     }
@@ -801,6 +850,7 @@ export const MediaView = GObject.registerClass({
             .scale_simple(BACKDROP_COLUMNS, BACKDROP_ROWS, GdkPixbuf.InterpType.BILINEAR)
             .scale_simple(BACKDROP_SMOOTH_WIDTH, BACKDROP_SMOOTH_HEIGHT, GdkPixbuf.InterpType.BILINEAR);
         const [red, green, blue] = [...coverPixbuf.scale_simple(1, 1, GdkPixbuf.InterpType.BILINEAR).get_pixels()].map(channel => channel / 255);
+        const palette = paletteOf(coverPixbuf);
         // Bright covers are dimmed further so the white text on top stays readable.
         const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
         return {
@@ -809,6 +859,8 @@ export const MediaView = GObject.registerClass({
             backdropSurface: surfaceFromPixbuf(smeared),
             backdropBrightness: Math.min(BACKDROP_BRIGHTNESS, BACKDROP_MAX_LUMINANCE / Math.max(luminance, 0.01)),
             tint: [red, green, blue].map(channel => channel * (1 - TINT_WHITE_SHARE) + TINT_WHITE_SHARE),
+            notchGradient: [palette.left, palette.right].map(color => cssColorOf(withPeakOf(color, NOTCH_COLOR_PEAK), NOTCH_COLOR_ALPHA)),
+            gradient: [vividOf(palette.left), vividOf(palette.right)],
         };
     }
 
@@ -822,8 +874,16 @@ export const MediaView = GObject.registerClass({
         this._cover.style = cover ? `width: ${Math.round(COVER_HEIGHT * cover.coverAspect)}px;` : null;
         this._artistLabel.style = tint ? `color: rgb(${tint.map(channel => Math.round(channel * 255)).join(', ')});` : null;
         this.particles.setTint(tint);
-        this.equalizer.setTint(tint);
+        for (const equalizer of this._equalizers()) {
+            equalizer.setTint(tint);
+            equalizer.setGradient(cover?.gradient ?? null);
+        }
         this._cover.queue_repaint();
+        this._pillCoverArt.style = cover ? `width: ${Math.round(PILL_COVER_SIZE * cover.coverAspect)}px;` : null;
+        this._pillCoverArt.queue_repaint();
+        this._syncPillCover();
+        this.notchGradient = cover?.notchGradient ?? null;
+        this.emit('look-changed');
         this.backdrop.queue_repaint();
         this._progress.queue_repaint();
     }
@@ -842,6 +902,17 @@ export const MediaView = GObject.registerClass({
         cr.$dispose();
     }
 
+    _paintPillCover(area) {
+        const cr = area.get_context();
+        const [width, height] = area.get_surface_size();
+        if (this._coverSurface) {
+            traceRoundedRectangle(cr, width, height, PILL_COVER_RADIUS, PILL_COVER_RADIUS);
+            cr.clip();
+            paintSurface(cr, this._coverSurface, width, height);
+        }
+        cr.$dispose();
+    }
+
     // Clipped to the notch's own rounded corners after smoothing, so the corners stay crisp.
     _paintBackdrop(area) {
         const cr = area.get_context();
@@ -856,37 +927,27 @@ export const MediaView = GObject.registerClass({
         cr.$dispose();
     }
 
-    // Played part is a wave in the cover's tint, the rest a straight faint line, with a bar at the play head.
+    // A flat rounded bar: the played part in the cover's tint over a faint track.
     _paintProgress(area) {
         const cr = area.get_context();
         const [width, height] = area.get_surface_size();
         const middle = height / 2;
-        const start = LINE_WIDTH;
-        const end = width - LINE_WIDTH;
+        const start = LINE_WIDTH / 2;
+        const end = width - LINE_WIDTH / 2;
         const length = this._player?.length ?? 0;
         const fraction = length > 0 ? clampLevel(this._position / length) : 0;
         const headX = start + fraction * (end - start);
         const [red, green, blue] = this._tint ?? [1, 1, 1];
         cr.setLineCap(Cairo.LineCap.ROUND);
         cr.setLineWidth(LINE_WIDTH);
-
-        if (headX + REMAINING_GAP < end) {
-            cr.setSourceRGBA(1, 1, 1, 0.25);
-            cr.moveTo(headX + REMAINING_GAP, middle);
-            cr.lineTo(end, middle);
-            cr.stroke();
-        }
+        cr.setSourceRGBA(1, 1, 1, 0.2);
+        cr.moveTo(start, middle);
+        cr.lineTo(end, middle);
+        cr.stroke();
         if (headX > start) {
             cr.setSourceRGBA(red, green, blue, 1);
             cr.moveTo(start, middle);
-            for (let waveX = start + 1; waveX <= headX; waveX++)
-                cr.lineTo(waveX, middle + WAVE_AMPLITUDE * Math.sin(2 * Math.PI * (waveX - start) / WAVE_LENGTH));
-            cr.stroke();
-        }
-        if (this._player) {
-            cr.setSourceRGBA(1, 1, 1, 1);
-            cr.moveTo(headX, middle - THUMB_HALF_HEIGHT);
-            cr.lineTo(headX, middle + THUMB_HALF_HEIGHT);
+            cr.lineTo(headX, middle);
             cr.stroke();
         }
         cr.$dispose();
@@ -904,6 +965,7 @@ export const MediaView = GObject.registerClass({
 
     _syncVolume() {
         this._volumeBox.visible = this._sink !== null;
+        this._syncBottomRow();
         if (!this._sink)
             return;
         const level = this._sink.is_muted ? 0 : clampLevel(this._sink.volume / this._mixer.get_vol_max_norm());
@@ -925,16 +987,12 @@ export const MediaView = GObject.registerClass({
 
     _onDestroy() {
         this._cancellable.cancel();
-        this._lyricsCancellable?.cancel();
         if (this._swipeResetId)
             GLib.source_remove(this._swipeResetId);
         this._swipeResetId = 0;
         this._coverSerial++;
         this._isActive = false;
-        this._lyrics = null;
         this._syncPolling();
-        this._syncLyricTicking();
-        this._lyricsSource.destroy();
         this._players.destroy();
         this._mixer.disconnectObject(this);
         this._sink?.disconnectObject(this);

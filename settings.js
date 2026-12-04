@@ -23,18 +23,17 @@ export const EQUALIZER_SIZES = Object.freeze({
     large: {width: 4, height: 17, gap: 3, pixel: 4},
 });
 const PANEL_STYLES = ['system', 'dark', 'light'];
-const EQUALIZER_STYLES = ['bars', 'pixels', 'dots'];
+const EQUALIZER_STYLES = ['island', 'bars', 'pixels', 'dots'];
 const SETTING_DEFAULTS = Object.freeze({
     accent: 'blue',
     panelStyle: 'system',
     pillSize: 'medium',
     panelWidth: 'standard',
-    lyrics: true,
     particles: true,
     particleAmount: 'normal',
     particleSpeed: 'normal',
     equalizer: true,
-    equalizerStyle: 'bars',
+    equalizerStyle: 'island',
     equalizerSize: 'medium',
     equalizerSpeed: 'normal',
     alerts: true,

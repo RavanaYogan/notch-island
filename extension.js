@@ -27,6 +27,9 @@ import {TransferWatch} from './transfers.js';
 
 const EQUALIZER_GAP = 10;
 const PILL_PADDING = 16;
+const PILL_EDGE_INSET = 10;
+// The music card is one compact row beside its cover, so the panel narrows while it shows.
+const MEDIA_PANEL_WIDTH = 500;
 const ALERT_WIDTH = 420;
 const ALERT_HEIGHT = 60;
 const RESIZE_MS = 260;
@@ -67,7 +70,7 @@ const TRANSFER_ICON = 'folder-download-symbolic';
 const BATTERY_ICON = 'battery-symbolic';
 const TIMER_SOUND = 'alarm-clock-elapsed';
 const TIMER_COLORS = {timer: '#ff9f0a', stopwatch: '#64d2ff', focus: '#ff453a', break: '#30d158'};
-const MEDIA_SETTINGS = ['lyrics', 'particles', 'particleAmount', 'particleSpeed', 'equalizer', 'equalizerStyle', 'equalizerSize', 'equalizerSpeed'];
+const MEDIA_SETTINGS = ['particles', 'particleAmount', 'particleSpeed', 'equalizer', 'equalizerStyle', 'equalizerSize', 'equalizerSpeed'];
 const MARKUP_ENTITIES = {'&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&'};
 
 function stateOf(status) {
@@ -437,6 +440,7 @@ const NotchIsland = GObject.registerClass({
             chip = {iconName: TRANSFER_ICON, color: STATE_COLORS.busy, text, isPaused: false};
         }
         this._liveChip.visible = chip !== null;
+        this._mediaView.setPillCoverAllowed(chip === null);
         if (!chip)
             return;
         this._liveChipIcon.icon_name = chip.iconName;
@@ -677,7 +681,7 @@ const NotchIsland = GObject.registerClass({
         this._expandedBox = new St.BoxLayout({
             style_class: 'notch-expanded',
             vertical: true,
-            width: PANEL_WIDTHS[this._settings.get('panelWidth')],
+            width: this._panelWidth(),
             x_align: Clutter.ActorAlign.START,
             y_align: Clutter.ActorAlign.START,
             visible: false,
@@ -819,16 +823,11 @@ const NotchIsland = GObject.registerClass({
         this.insert_child_at_index(this._mediaView.particles, 1);
         for (const layer of [this._mediaView.backdrop, this._mediaView.particles])
             this._expandedBox.bind_property('opacity', layer, 'opacity', GObject.BindingFlags.SYNC_CREATE);
-        // While music plays, the closed pill shows a small equaliser just past the time and badge, on its own
-        // layer so the time stays put; it follows their width, so a 12-hour clock or a badge never overlaps it.
+        // While music plays, the closed pill shows a small equaliser at its right edge, on its own layer so the
+        // time stays put; the pill widens when the time and a badge would reach it.
         this._compactOverlay = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
         const equalizer = this._mediaView.equalizer;
-        equalizer.set({x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.CENTER});
-        const placeEqualizer = () => {
-            equalizer.translation_x = Math.round(this._compactBox.width / 2 + EQUALIZER_GAP + equalizer.width / 2);
-        };
-        this._compactBox.connect('notify::width', placeEqualizer);
-        equalizer.connect('notify::width', placeEqualizer);
+        equalizer.set({x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.END, translation_x: -PILL_EDGE_INSET});
         // The closed pill grows when the time, badge and equaliser need more room than the chosen size.
         for (const sizeSignal of ['notify::width', 'notify::visible'])
             equalizer.connect(sizeSignal, () => this._resizeIfCompact());
@@ -855,6 +854,13 @@ const NotchIsland = GObject.registerClass({
         for (const sizeSignal of ['notify::width', 'notify::visible'])
             this._liveChip.connect(sizeSignal, () => this._resizeIfCompact());
         this._compactOverlay.add_child(this._liveChip);
+        // While music plays and the left side is free, the track's small cover sits at the pill's left edge.
+        const pillCover = this._mediaView.pillCover;
+        pillCover.set({x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.START, translation_x: PILL_EDGE_INSET});
+        for (const sizeSignal of ['notify::width', 'notify::visible'])
+            pillCover.connect(sizeSignal, () => this._resizeIfCompact());
+        this._compactOverlay.add_child(pillCover);
+        this._mediaView.connect('look-changed', () => this._syncNotchColor());
         this.add_child(this._compactOverlay);
         this._compactBox.bind_property('opacity', this._compactOverlay, 'opacity', GObject.BindingFlags.SYNC_CREATE);
     }
@@ -869,7 +875,6 @@ const NotchIsland = GObject.registerClass({
 
     addCustomiseButton(iconPath) {
         this._customiseButton.child = new St.Icon({style_class: 'notch-cc-button-icon', gicon: Gio.icon_new_for_string(iconPath), icon_size: 16});
-        this._header.add_child(this._customiseView.resetButton);
         this._header.add_child(this._customiseButton);
     }
 
@@ -886,13 +891,13 @@ const NotchIsland = GObject.registerClass({
     // until they are clicked again.
     _syncView() {
         const showsMedia = this._mediaButton.checked;
-        const showsCustomise = this._customiseButton.checked;
         const showsView = this._viewButtons().some(button => button.checked);
         const isMediaOnScreen = showsMedia && this._mode === 'expanded';
         this._overviewBox.visible = !showsView;
         for (const [button, view] of this._views)
             view.visible = button.checked;
-        this._customiseView.resetButton.visible = showsCustomise;
+        this._expandedBox.width = this._panelWidth();
+        this._syncDate();
         this._homeButton.reactive = showsView;
         this._mediaView.backdrop.visible = isMediaOnScreen;
         this._mediaView.particles.visible = isMediaOnScreen;
@@ -1031,8 +1036,14 @@ const NotchIsland = GObject.registerClass({
     _updateClock() {
         this._compactTime.text = this._wallClock.clock;
         this._bigTime.text = this._wallClock.clock;
-        this._dateLabel.text = GLib.DateTime.new_now_local().format('%A, %-d %B');
+        this._syncDate();
         this.setUsage(this._usage);
+    }
+
+    // The narrower music panel shows the short date, so it fits beside the header buttons.
+    _syncDate() {
+        const dateFormat = this._mediaButton.checked ? '%a %-d %b' : '%A, %-d %B';
+        this._dateLabel.text = GLib.DateTime.new_now_local().format(dateFormat);
     }
 
     _setSummaryDot(state) {
@@ -1065,9 +1076,13 @@ const NotchIsland = GObject.registerClass({
             return [ALERT_WIDTH, Math.max(ALERT_HEIGHT, panelHeight)];
         if (mode === 'activity')
             return [Math.max(ACTIVITY_WIDTH, this._pillWidth()), panelHeight];
-        const panelWidth = PANEL_WIDTHS[this._settings.get('panelWidth')];
+        const panelWidth = this._panelWidth();
         const [, naturalHeight] = this._expandedBox.get_preferred_height(panelWidth);
         return [panelWidth, Math.ceil(naturalHeight)];
+    }
+
+    _panelWidth() {
+        return this._mediaButton?.checked ? MEDIA_PANEL_WIDTH : PANEL_WIDTHS[this._settings.get('panelWidth')];
     }
 
     _pillWidth() {
@@ -1075,7 +1090,9 @@ const NotchIsland = GObject.registerClass({
         const equalizer = this._mediaView.equalizer;
         const equalizerSide = equalizer.visible ? EQUALIZER_GAP + equalizer.get_preferred_width(-1)[1] : 0;
         const chipSide = this._liveChip.visible ? EQUALIZER_GAP + this._liveChip.get_preferred_width(-1)[1] : 0;
-        const sideSpace = 2 * Math.max(equalizerSide, chipSide);
+        const pillCover = this._mediaView.pillCover;
+        const coverSide = pillCover.visible ? EQUALIZER_GAP + pillCover.get_preferred_width(-1)[1] : 0;
+        const sideSpace = 2 * Math.max(equalizerSide, chipSide, coverSide);
         return Math.max(PILL_WIDTHS[this._settings.get('pillSize')], Math.ceil(contentWidth + sideSpace + 2 * PILL_PADDING));
     }
 
@@ -1090,7 +1107,7 @@ const NotchIsland = GObject.registerClass({
         } else if (key === 'pillSize') {
             this._resizeIfCompact();
         } else if (key === 'panelWidth') {
-            this._expandedBox.width = PANEL_WIDTHS[this._settings.get('panelWidth')];
+            this._expandedBox.width = this._panelWidth();
             if (this._mode === 'expanded')
                 this._resize();
         } else if (key === 'aiStatus') {
@@ -1104,12 +1121,11 @@ const NotchIsland = GObject.registerClass({
 
     _applyMediaFeatures() {
         this._mediaView.setFeatures({
-            lyrics: this._settings.get('lyrics'),
             particles: this._settings.get('particles'),
             equalizer: this._settings.get('equalizer'),
         });
         this._mediaView.particles.setLook({amount: this._settings.get('particleAmount'), speed: this._settings.get('particleSpeed')});
-        this._mediaView.equalizer.setLook({
+        this._mediaView.setEqualizerLook({
             style: this._settings.get('equalizerStyle'),
             size: this._settings.get('equalizerSize'),
             speed: this._settings.get('equalizerSpeed'),
@@ -1194,6 +1210,16 @@ const NotchIsland = GObject.registerClass({
             this.add_style_class_name('notch-light');
         else
             this.remove_style_class_name('notch-light');
+        this._syncNotchColor();
+    }
+
+    // Only the closed music pill takes the cover's colours, deep and a little see-through; the panel, alerts and
+    // pop-ups keep theirs.
+    _syncNotchColor() {
+        const gradient = this._mode === 'compact' && this._mediaView.isPlaying ? this._mediaView.notchGradient : null;
+        this.style = gradient
+            ? `background-gradient-direction: horizontal; background-gradient-start: ${gradient[0]}; background-gradient-end: ${gradient[1]};`
+            : null;
     }
 
     _onDestroy() {

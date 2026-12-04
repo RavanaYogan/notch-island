@@ -19,7 +19,7 @@ const SIZE_CHOICES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large
 const PANEL_WIDTH_CHOICES = [['compact', 'Compact'], ['standard', 'Standard'], ['wide', 'Wide']];
 const SPEED_CHOICES = [['calm', 'Calm'], ['normal', 'Normal'], ['lively', 'Lively']];
 const PARTICLE_AMOUNT_CHOICES = [['few', 'Few'], ['normal', 'Normal'], ['many', 'Many']];
-const EQUALIZER_STYLE_CHOICES = [['bars', 'Bars'], ['pixels', 'Pixels'], ['dots', 'Dots']];
+const EQUALIZER_STYLE_CHOICES = [['island', 'Island'], ['bars', 'Bars'], ['pixels', 'Pixels'], ['dots', 'Dots']];
 const CLOCK_FORMAT_KEY = 'clock-format';
 const TABS = [['look', 'Look'], ['media', 'Media'], ['general', 'General']];
 const CHECK_ICON = 'object-select-symbolic';
@@ -29,6 +29,8 @@ const RESET_CONFIRM_SECONDS = 3;
 const PARTICLE_PREVIEW_WIDTH = 90;
 const PARTICLE_PREVIEW_HEIGHT = 22;
 const GLYPH_LEVELS = [0.55, 1, 0.75, 0.4];
+const ISLAND_GLYPH_LEVELS = [0.4, 0.8, 1, 0.6, 0.85, 0.45];
+const ISLAND_GLYPH_MARK_SIZE = 2;
 const GLYPH_HEIGHT = 14;
 const GLYPH_MARK_SIZE = 3;
 const GLYPH_DOT_SIZE = 4;
@@ -75,9 +77,20 @@ function pageOf(...cards) {
     return page;
 }
 
-// A still picture of an equaliser design for its choice button: bars, lit pixels or dots at set levels.
+// A still picture of an equaliser design for its choice button: island bars, bars, lit pixels or dots at set levels.
 function equalizerGlyphOf(style) {
     const glyph = new St.BoxLayout({style_class: 'notch-custom-glyph', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+    if (style === 'island') {
+        for (const level of ISLAND_GLYPH_LEVELS) {
+            glyph.add_child(new St.Widget({
+                style_class: 'notch-custom-glyph-mark notch-custom-glyph-dot',
+                width: ISLAND_GLYPH_MARK_SIZE,
+                height: Math.round(GLYPH_HEIGHT * level),
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+        }
+        return glyph;
+    }
     for (const level of GLYPH_LEVELS) {
         if (style === 'bars') {
             glyph.add_child(new St.Widget({
@@ -128,7 +141,7 @@ export const CustomiseView = GObject.registerClass({
         const pages = {
             look: pageOf(this._buildColour(), this._buildSize()),
             media: pageOf(this._buildParticles(), this._buildEqualizer()),
-            general: pageOf(this._buildClockAndAlerts(), this._buildMediaAndAi()),
+            general: pageOf(this._buildClockAndAlerts(), this._buildAi()),
         };
         const tabs = new St.BoxLayout({style_class: 'notch-custom-tabs'});
         this._tabButtons = {};
@@ -138,12 +151,17 @@ export const CustomiseView = GObject.registerClass({
             tabs.add_child(tab);
             this._tabButtons[name] = tab;
         }
+        // Reset sits right after the tabs, so it reads as part of the settings rather than the notch's header.
+        tabs.add_child(this._buildResetButton());
         this.add_child(tabs);
         this._pages = pages;
         for (const page of Object.values(pages))
             this.add_child(page);
         this._showTab(TABS[0][0]);
-        this._buildResetButton();
+        this.connect('notify::mapped', () => {
+            if (!this.mapped)
+                this._disarmReset();
+        });
 
         this._settings.connectObject('changed', () => this._syncAll(), this);
         this._interfaceSettings.connectObject(`changed::${CLOCK_FORMAT_KEY}`, () => this._syncAll(), this);
@@ -163,26 +181,25 @@ export const CustomiseView = GObject.registerClass({
         this.emit('layout-changed');
     }
 
-    // A small icon the notch puts beside the gear. It asks for a second click within a few seconds, so one
-    // stray click cannot wipe the settings.
+    // A small icon beside the General tab. It asks for a second click within a few seconds, so one stray click
+    // cannot wipe the settings.
     _buildResetButton() {
         this._resetIcon = new St.Icon({style_class: 'notch-cc-button-icon', icon_name: RESET_ICON, icon_size: 16});
-        this.resetButton = new St.Button({
+        this._resetButton = new St.Button({
             style_class: 'notch-cc-button notch-custom-reset',
             accessible_name: 'Reset to defaults',
             can_focus: true,
-            visible: false,
             y_align: Clutter.ActorAlign.CENTER,
             child: this._resetIcon,
         });
-        this.resetButton.connect('clicked', () => {
+        this._resetButton.connect('clicked', () => {
             if (this._resetArmTimeoutId) {
                 this._disarmReset();
                 this._settings.reset();
                 return;
             }
-            this.resetButton.add_style_pseudo_class('armed');
-            this.resetButton.accessible_name = 'Click again to reset to defaults';
+            this._resetButton.add_style_pseudo_class('armed');
+            this._resetButton.accessible_name = 'Click again to reset to defaults';
             this._resetIcon.icon_name = RESET_CONFIRM_ICON;
             this._resetArmTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, RESET_CONFIRM_SECONDS, () => {
                 this._resetArmTimeoutId = 0;
@@ -190,10 +207,7 @@ export const CustomiseView = GObject.registerClass({
                 return GLib.SOURCE_REMOVE;
             });
         });
-        this.resetButton.connect('notify::visible', () => {
-            if (!this.resetButton.visible)
-                this._disarmReset();
-        });
+        return this._resetButton;
     }
 
     _disarmReset() {
@@ -201,9 +215,8 @@ export const CustomiseView = GObject.registerClass({
             GLib.source_remove(this._resetArmTimeoutId);
             this._resetArmTimeoutId = 0;
         }
-        this.resetButton?.remove_style_pseudo_class('armed');
-        if (this.resetButton)
-            this.resetButton.accessible_name = 'Reset to defaults';
+        this._resetButton.remove_style_pseudo_class('armed');
+        this._resetButton.accessible_name = 'Reset to defaults';
         if (this._resetIcon)
             this._resetIcon.icon_name = RESET_ICON;
     }
@@ -276,9 +289,8 @@ export const CustomiseView = GObject.registerClass({
         return section;
     }
 
-    _buildMediaAndAi() {
-        const {section} = sectionOf('MEDIA & AI');
-        section.add_child(this._settingSwitchRowOf('lyrics', 'Lyrics', 'Looks songs up on lrclib.net'));
+    _buildAi() {
+        const {section} = sectionOf('AI');
         section.add_child(this._settingSwitchRowOf('aiStatus', 'AI status', 'AI sessions, usage and alerts'));
         return section;
     }

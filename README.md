@@ -11,7 +11,7 @@
 iPhone-style Dynamic Island to the Linux desktop. It sits at the top centre of your screen as a small
 black pill with the time, shows **live activities** (charging, volume, brightness, Bluetooth earbuds,
 downloads, a running timer) right in the pill, and grows into a full panel when you hover over it: a
-calendar, a CPU, RAM, battery and network monitor, notifications, a media player with synced lyrics,
+calendar, a CPU, RAM, battery and network monitor, notifications, a media player with shuffle and repeat,
 a timer with stopwatch and Pomodoro, a drag-and-drop file shelf, searchable clipboard history and a
 control centre. It runs on Ubuntu 24.04, Fedora 40 and any Linux distribution with GNOME Shell 46, on
 Wayland and X11, with no extra packages to install.
@@ -32,7 +32,7 @@ Done by Malan Amirtha Yogan
 - **Dynamic Island for Linux**: live activities for charging, volume and brightness keys, Bluetooth
   headsets, downloads and timers, right in the closed pill.
 - **Everything one hover away**: calendar, system monitor, battery time left, Bluetooth battery
-  levels, notifications, media controls with synced lyrics, timer, file shelf, clipboard and quick
+  levels, notifications, media controls with shuffle and repeat, timer, file shelf, clipboard and quick
   settings.
 - **Light on your machine**: stats are sampled only while the panel is open, animations stop when
   nothing is on screen, and there is no background service, daemon or tracking.
@@ -54,17 +54,16 @@ Done by Malan Amirtha Yogan
 - **Notifications**: the bell in the notch's hover panel opens a dropdown with every notification,
   newest first. Click one to open its app, x to dismiss it, or Clear all.
 - **Media player**: the music icon in the hover panel swaps the calendar, stats and notifications
-  for what is playing: the song cover or full video thumbnail, title, artist, previous, play/pause
-  and next (they jump 10 seconds on videos without a previous or next one), a progress bar you can
-  click to seek, and the sound slider (click the speaker to mute), over soft particles drifting in
-  the cover's colours. When synced lyrics exist, three lines run along with the song between the
-  cover and the controls, with the title and artist below the cover. Click the time or the music
-  icon to go back. With more than one player open, swipe sideways with two fingers on the card, or
-  click the app icons under it, to switch between them. While music plays, the closed pill shows a
-  small equaliser beside the time. Works
-  with any player that supports MPRIS (Spotify, Rhythmbox, VLC, browsers playing YouTube and more).
-  Lyrics come from [lrclib.net](https://lrclib.net): when the media card opens, the song's title,
-  artist and length are sent there. Nothing is sent while the notch stays closed.
+  for a compact card of what is playing: the song cover or video thumbnail with title, artist and
+  the equaliser, a progress bar in the cover's colour you can click to seek, previous, play/pause
+  and next (they jump 10 seconds on videos without a previous or next one), shuffle and repeat
+  (off, all, this song) for players that offer them, and the sound slider (click the speaker to
+  mute), over soft particles drifting in the cover's colours. The panel narrows while the card
+  shows. Click the time or the music icon to go back. With more than one player open, swipe
+  sideways with two fingers on the card, or click the app icons under it, to switch between them.
+  While music plays, the closed pill shows the cover at its left edge and the equaliser at its
+  right, over a see-through gradient of the cover's colours. Works with any player that supports
+  MPRIS (Spotify, Rhythmbox, VLC, browsers playing YouTube and more).
 - **Timer**: the alarm icon opens a timer (presets from 1 minute to 1 hour, or minus and plus a
   minute), a stopwatch and Pomodoro (25 minute focus rounds with 5 minute breaks and a 15 minute break
   after the fourth, Skip to move on). The time keeps running in the closed pill, and a sound and an
@@ -79,9 +78,9 @@ Done by Malan Amirtha Yogan
   text straight into the app you were in.
 - **Island alerts**: the notch pops open by itself for every new desktop notification, with the app
   icon, title, text and sound. Do Not Disturb and per-app notification settings are respected.
-- **Control Centre**: Wi-Fi, Ethernet and Bluetooth status (click Wi-Fi or Bluetooth to turn it on or
-  off; tiles for hardware the machine lacks are hidden, and Bluetooth without an adapter opens its
-  settings), Dark Mode, Night Light and Airplane Mode toggles, power modes (Power Saver, Balanced,
+- **Control Centre**: one network tile showing the Wi-Fi network name, or Ethernet while a cable is in
+  use, and Bluetooth status (click Wi-Fi or Bluetooth to turn it on or off, Ethernet opens network
+  settings; Bluetooth without an adapter opens its settings), Dark Mode, Night Light and Airplane Mode toggles, power modes (Power Saver, Balanced,
   Performance), brightness and sound sliders with decrease and increase buttons (click the speaker to
   mute), Settings and Screenshot on the left, and Lock plus a Power dropdown (Power Off, Switch User,
   Restart, Log Out) on the right. Brightness shows only on screens with a backlight (laptops).
@@ -90,11 +89,11 @@ Done by Malan Amirtha Yogan
   purple, pink, orange, green, red, graphite, with a tick on the chosen one), the theme from three
   icons (system, moon for dark, sun for light), the closed pill size and open panel width.
   **Media**: particles off or few, normal or many and calm, normal or lively, and the pill equaliser
-  off or drawn as bars, pixels or dots (picked from little pictures), small, medium or large, calm,
+  off or drawn as island bars in the cover's colours, bars, pixels or dots (picked from little pictures), small, medium or large, calm,
   normal or lively, each with a live preview. **General**: a 24-hour or 12-hour clock (GNOME's own
   clock format, so the lock screen follows) and switches for notification pop-ups (off brings
   GNOME's own banners back), volume and brightness in the pill (off brings GNOME's pop-up back),
-  lyrics and AI status. The small undo icon beside the gear resets
+  and AI status. The small undo icon beside the General tab resets
   everything except the clock format; it turns red and needs a second click within 3 seconds. Click
   the time to go back. Settings are saved in `~/.config/notch-island/settings.json`.
 - **Light and dark**: the open panel follows the system style: black with grey buttons and white text
@@ -198,8 +197,8 @@ to compile. Clone it into your extensions folder and you are running the source.
 
 | Area | API |
 | --- | --- |
-| UI and animation | St, Clutter, `ease()` transitions, Cairo drawing for covers and the wavy progress bar |
-| Media | MPRIS over D-Bus, Gvc (PulseAudio and PipeWire) for volume, lrclib.net over libsoup 3 for lyrics |
+| UI and animation | St, Clutter, `ease()` transitions, Cairo drawing for covers and the progress bar |
+| Media | MPRIS over D-Bus, Gvc (PulseAudio and PipeWire) for volume |
 | Battery | UPower `DisplayDevice` over the system bus |
 | Bluetooth | GnomeBluetooth 3.0 (BlueZ) devices and battery levels |
 | Network and power | NetworkManager (libnm), power-profiles-daemon, gsd-rfkill, gsd-power brightness |
@@ -215,7 +214,7 @@ to compile. Clone it into your extensions folder and you are running the source.
 | --- | --- |
 | `extension.js` | The notch itself: pill, alert and activity modes, the open panel, and wiring of every source |
 | `mediaPlayer.js` | MPRIS players, the media card, player switching and swipe |
-| `mediaVisuals.js` | Synced lyrics lookup, drifting particles and the pill equaliser |
+| `mediaVisuals.js` | Drifting particles and the pill equaliser |
 | `timer.js` | Timer, stopwatch and Pomodoro clock and its screen |
 | `shelf.js` | File shelf screen and reading dragged files |
 | `devices.js` | Battery (UPower) and Bluetooth device watchers |
@@ -294,9 +293,7 @@ Any player that supports MPRIS, such as Spotify, Rhythmbox, VLC, and Firefox or 
 YouTube.
 
 **Does it send any data?**
-There is no tracking. The only network request is the synced lyrics lookup on
-[lrclib.net](https://lrclib.net), made when the media card is open. Switch Lyrics off in the settings
-to stop it.
+No. There is no tracking, and Notch Island makes no network requests of its own.
 
 **Can I drag files back out of the shelf?**
 Not yet: GNOME Shell does not let an extension start a drag into an app. Click the copy button on a

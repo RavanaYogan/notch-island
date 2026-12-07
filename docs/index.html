@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notch Island for Linux - Dynamic Island and MacBook Notch for your PC</title>
+<meta name="description" content="Notch Island is a free Dynamic Island and MacBook-style notch for Linux PCs running GNOME. Live activities, media player, timer, clipboard and control centre in one notch. Ubuntu and Fedora.">
+<meta name="keywords" content="notch island, notch island linux, notch island for linux, dynamic island linux, notch pc, notch for pc, macbook notch linux, gnome notch, gnome shell extension, dynamic island ubuntu, dynamic island fedora">
+<link rel="canonical" href="https://ravanayogan.github.io/notch-island/">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#000000">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Notch Island">
+<meta property="og:title" content="Notch Island for Linux - Dynamic Island and MacBook Notch for your PC">
+<meta property="og:description" content="A free Dynamic Island and MacBook-style notch for Linux PCs running GNOME: live activities, media, timer, clipboard and control centre.">
+<meta property="og:url" content="https://ravanayogan.github.io/notch-island/">
+<meta property="og:image" content="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/home.png">
+<meta property="og:image:alt" content="Notch Island open on a Linux desktop showing the clock, calendar and system monitor">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Notch Island for Linux - Dynamic Island and MacBook Notch for your PC">
+<meta name="twitter:description" content="A free Dynamic Island and MacBook-style notch for Linux PCs running GNOME.">
+<meta name="twitter:image" content="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/home.png">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Notch Island",
+  "alternateName": ["Notch Island for Linux", "Notch Island GNOME extension"],
+  "description": "A free, open-source Dynamic Island and MacBook-style notch for Linux PCs running GNOME Shell 46, with live activities, a media player, timer, file shelf, clipboard history and a control centre.",
+  "applicationCategory": "UtilitiesApplication",
+  "applicationSubCategory": "GNOME Shell extension",
+  "operatingSystem": "Linux (GNOME Shell 46: Ubuntu 24.04, Fedora 40)",
+  "softwareVersion": "2.1",
+  "license": "https://opensource.org/licenses/MIT",
+  "url": "https://ravanayogan.github.io/notch-island/",
+  "downloadUrl": "https://github.com/RavanaYogan/notch-island/releases/latest",
+  "codeRepository": "https://github.com/RavanaYogan/notch-island",
+  "screenshot": "https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/home.png",
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+  "author": {"@type": "Person", "name": "Ravana Yogan", "url": "https://github.com/RavanaYogan"}
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Is there a Dynamic Island or MacBook notch for Linux?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Yes. Notch Island is a free GNOME Shell extension that adds a Dynamic Island and MacBook-style notch to the top of a Linux PC, with live activities, media controls, a timer, clipboard history and a control centre."}
+    },
+    {
+      "@type": "Question",
+      "name": "Which Linux distributions does Notch Island support?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Any distribution with GNOME Shell 46, such as Ubuntu 24.04 and Fedora 40, on Wayland or X11."}
+    },
+    {
+      "@type": "Question",
+      "name": "Can I get a notch on a Windows PC or a PC without a notch?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Notch Island draws its own notch, so it works on any PC screen, with or without a hardware notch. It runs on Linux with GNOME, not on Windows."}
+    },
+    {
+      "@type": "Question",
+      "name": "Is Notch Island free?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Yes. It is open source under the MIT license, has no tracking, and its only network request is a synced lyrics lookup on lrclib.net when the media card is open."}
+    }
+  ]
+}
+</script>
+
+<style>
+  :root { --bg: #0b0b0d; --card: #16161a; --text: #f5f5f7; --muted: #a1a1a6; --accent: #0a84ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Ubuntu, Cantarell, sans-serif; }
+  a { color: var(--accent); }
+  main { max-width: 960px; margin: 0 auto; padding: 0 20px 64px; }
+  .notch { width: 260px; height: 34px; margin: 0 auto; background: #000; border-radius: 0 0 18px 18px; display: flex; align-items: center; justify-content: center; gap: 10px; color: #fff; font-weight: 700; font-size: 14px; }
+  .notch .bars { display: flex; gap: 3px; align-items: center; }
+  .notch .bars i { display: block; width: 3px; border-radius: 3px; background: linear-gradient(#b5ff9a, #4cd964); animation: pulse 0.9s ease-in-out infinite alternate; }
+  .notch .bars i:nth-child(1) { height: 8px; } .notch .bars i:nth-child(2) { height: 14px; animation-delay: .2s; }
+  .notch .bars i:nth-child(3) { height: 10px; animation-delay: .4s; } .notch .bars i:nth-child(4) { height: 16px; animation-delay: .1s; }
+  @keyframes pulse { to { transform: scaleY(0.4); } }
+  @media (prefers-reduced-motion: reduce) { .notch .bars i { animation: none; } }
+  header { text-align: center; padding: 56px 0 32px; }
+  h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.15; margin: 0 0 12px; }
+  .lead { color: var(--muted); font-size: 1.15rem; max-width: 680px; margin: 0 auto 28px; }
+  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .button { display: inline-block; padding: 12px 22px; border-radius: 999px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+  .button.secondary { background: var(--card); color: var(--text); }
+  figure { margin: 32px 0; text-align: center; }
+  figure img { max-width: 100%; height: auto; border-radius: 16px; }
+  figcaption { color: var(--muted); font-size: .9rem; margin-top: 8px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  .pills img { height: 42px; width: auto; border-radius: 0; }
+  h2 { font-size: 1.6rem; margin: 48px 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border-radius: 16px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  .card p { margin: 0; color: var(--muted); }
+  pre { background: var(--card); border-radius: 12px; padding: 16px; overflow-x: auto; font-size: .9rem; }
+  details { background: var(--card); border-radius: 12px; padding: 14px 18px; margin-bottom: 10px; }
+  summary { cursor: pointer; font-weight: 600; }
+  footer { text-align: center; color: var(--muted); font-size: .9rem; padding: 32px 20px; }
+</style>
+</head>
+<body>
+<div class="notch" aria-hidden="true"><span>13:26</span><span class="bars"><i></i><i></i><i></i><i></i></span></div>
+<main>
+  <header>
+    <h1>Notch Island for Linux</h1>
+    <p class="lead">A free Dynamic Island and MacBook-style notch for your Linux PC. It sits at the top of your
+      screen as a small pill with the time, shows live activities, and opens into a panel with your calendar,
+      media, timer, clipboard and quick settings. Built as a GNOME Shell extension for Ubuntu, Fedora and any
+      distribution with GNOME 46.</p>
+    <div class="buttons">
+      <a class="button" href="https://github.com/RavanaYogan/notch-island/releases/latest">Download Notch Island</a>
+      <a class="button secondary" href="https://github.com/RavanaYogan/notch-island">View on GitHub</a>
+    </div>
+  </header>
+
+  <figure>
+    <img src="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/home.png" width="640" height="457"
+      alt="Notch Island open on a Linux PC: clock, calendar, CPU and RAM monitor and notifications in a MacBook-style notch">
+    <figcaption>The open notch: clock, calendar, system monitor and notifications.</figcaption>
+  </figure>
+
+  <figure>
+    <div class="pills">
+      <img src="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/pill-charging.png" width="388" height="42" alt="Dynamic Island on Linux showing a charging live activity">
+      <img src="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/pill-volume.png" width="388" height="42" alt="Linux notch showing a volume live activity">
+      <img src="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/pill-earbuds.png" width="388" height="42" alt="Notch Island showing Bluetooth earbuds connecting with battery level">
+      <img src="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/pill-timer.png" width="238" height="42" alt="Notch Island pill with a running Pomodoro timer">
+    </div>
+    <figcaption>Live activities in the closed pill: charging, volume, Bluetooth earbuds and a timer.</figcaption>
+  </figure>
+
+  <h2>A notch for your PC, not just for MacBooks</h2>
+  <p>Notch Island draws its own notch, so any Linux PC or laptop screen gets a Dynamic Island, with or
+    without a hardware notch. It follows GNOME's dark and light styles, works on Wayland and X11, and keeps
+    out of the way of fullscreen apps.</p>
+
+  <div class="grid">
+    <div class="card"><h3>Live activities</h3><p>Charging, volume and brightness keys, Bluetooth earbuds, downloads and timers show right in the pill.</p></div>
+    <div class="card"><h3>Media player</h3><p>Cover, title, artist and an equaliser in the cover's colours, synced lyrics one line at a time, shuffle, repeat and seeking for Spotify, browsers and any MPRIS player.</p></div>
+    <div class="card"><h3>Timer and Pomodoro</h3><p>Timer, stopwatch and Pomodoro rounds that keep counting in the closed notch.</p></div>
+    <div class="card"><h3>File shelf</h3><p>Drag files onto the notch to keep them close, then copy, open or show them in their folder.</p></div>
+    <div class="card"><h3>Clipboard history</h3><p>Searchable text, links and images, with pinning and paste as plain text.</p></div>
+    <div class="card"><h3>Control centre</h3><p>Wi-Fi or Ethernet, Bluetooth, power modes, brightness, sound, dark mode and power options.</p></div>
+  </div>
+
+  <figure>
+    <img src="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/media.png" width="500" height="267"
+      alt="Notch Island media player on Linux with cover, equaliser, synced lyric line, shuffle and repeat">
+    <figcaption>The media card with synced lyrics, shuffle and repeat.</figcaption>
+  </figure>
+
+  <figure>
+    <img src="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/timer.png" width="640" height="293"
+      alt="Notch Island timer, stopwatch and Pomodoro on Linux">
+  </figure>
+
+  <h2>Install on Linux</h2>
+  <p>Notch Island needs GNOME Shell 46 (Ubuntu 24.04, Fedora 40 and others).</p>
+<pre><code>wget -O notch-island.zip https://github.com/RavanaYogan/notch-island/releases/latest/download/notch-island@ravanayogan.github.io.shell-extension.zip
+gnome-extensions install --force notch-island.zip</code></pre>
+  <p>Log out and back in (on X11 press Alt+F2, type <code>r</code> and press Enter), then run:</p>
+<pre><code>gnome-extensions enable notch-island@ravanayogan.github.io</code></pre>
+
+  <h2>FAQ</h2>
+  <details><summary>Is there a Dynamic Island or MacBook notch for Linux?</summary>
+    <p>Yes. Notch Island is a free GNOME Shell extension that adds a Dynamic Island and MacBook-style notch to the top of a Linux PC, with live activities, media controls, a timer, clipboard history and a control centre.</p></details>
+  <details><summary>Which Linux distributions does Notch Island support?</summary>
+    <p>Any distribution with GNOME Shell 46, such as Ubuntu 24.04 and Fedora 40, on Wayland or X11.</p></details>
+  <details><summary>Can I get a notch on a Windows PC or a PC without a notch?</summary>
+    <p>Notch Island draws its own notch, so it works on any PC screen, with or without a hardware notch. It runs on Linux with GNOME, not on Windows.</p></details>
+  <details><summary>Is Notch Island free?</summary>
+    <p>Yes. It is open source under the MIT license, has no tracking, and its only network request is a synced lyrics lookup on lrclib.net when the media card is open.</p></details>
+</main>
+<footer>
+  Notch Island is open source under the MIT license.
+  <a href="https://github.com/RavanaYogan/notch-island">Source code</a> ·
+  <a href="https://github.com/RavanaYogan/notch-island/releases">Releases</a> ·
+  <a href="https://github.com/RavanaYogan/notch-island/issues">Report an issue</a>
+</footer>
+</body>
+</html>

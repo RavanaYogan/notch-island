@@ -193,6 +193,10 @@
     spacing: 5px;
 }
 
+.notch-usage-limit {
+    spacing: 1px;
+}
+
 .notch-reset {
     color: #8e8e93;
     font-size: 8.5pt;
@@ -215,14 +219,16 @@
 }
 
 .notch-stat-name {
-    min-width: 36px;
+    min-width: 56px;
     color: #a1a1a6;
     font-size: 9pt;
     font-weight: bold;
 }
 
 .notch-stat-value {
+    min-width: 34px;
     font-size: 9pt;
+    text-align: right;
 }
 
 .notch-bar-track {
@@ -618,6 +624,28 @@
 
 .notch-media-control.notch-media-mode:checked {
     color: #0a84ff;
+}
+
+.notch-media-control.notch-media-lyrics-button {
+    color: #ffffff;
+}
+
+.notch-media-control.notch-media-lyrics-button:insensitive {
+    color: rgba(255, 255, 255, 0.25);
+}
+
+.notch-media-control.notch-media-lyrics-button:checked {
+    color: #0a84ff;
+}
+
+.notch-media-edge {
+    spacing: 2px;
+}
+
+.notch-media-lyric {
+    color: #ffffff;
+    font-size: 10.5pt;
+    font-weight: bold;
 }
 
 .notch-media-progress {

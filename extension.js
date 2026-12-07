@@ -39,7 +39,6 @@ const COLLAPSE_DELAY_MS = 350;
 const WAITING_ALERT_SECONDS = 8;
 const DONE_ALERT_SECONDS = 4;
 const STATS_INTERVAL_SECONDS = 2;
-const BAR_WIDTH = 140;
 const WARNING_PERCENT = 80;
 const CRITICAL_PERCENT = 95;
 const CRITICAL_COLOR = '#ff453a';
@@ -70,7 +69,7 @@ const TRANSFER_ICON = 'folder-download-symbolic';
 const BATTERY_ICON = 'battery-symbolic';
 const TIMER_SOUND = 'alarm-clock-elapsed';
 const TIMER_COLORS = {timer: '#ff9f0a', stopwatch: '#64d2ff', focus: '#ff453a', break: '#30d158'};
-const MEDIA_SETTINGS = ['particles', 'particleAmount', 'particleSpeed', 'equalizer', 'equalizerStyle', 'equalizerSize', 'equalizerSpeed'];
+const MEDIA_SETTINGS = ['lyrics', 'particles', 'particleAmount', 'particleSpeed', 'equalizer', 'equalizerStyle', 'equalizerSize', 'equalizerSpeed'];
 const MARKUP_ENTITIES = {'&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&'};
 
 function stateOf(status) {
@@ -370,9 +369,7 @@ const NotchIsland = GObject.registerClass({
             return;
         const isLow = !reading.isPluggedIn && reading.percent <= LOW_BATTERY_LEVELS[0];
         const color = reading.isPluggedIn ? STATE_COLORS.idle : isLow ? CRITICAL_COLOR : null;
-        this._batteryBar.fill.width = Math.round(BAR_WIDTH * Math.min(Math.max(reading.percent, 0), 100) / 100);
-        this._batteryBar.fill.style = color ? `background-color: ${color};` : null;
-        this._batteryBar.valueLabel.text = `${reading.percent}%`;
+        this._setBarLevel(this._batteryBar, reading.percent, color);
         this._batteryTime.text = batteryTimeTextOf(reading);
     }
 
@@ -861,6 +858,7 @@ const NotchIsland = GObject.registerClass({
             pillCover.connect(sizeSignal, () => this._resizeIfCompact());
         this._compactOverlay.add_child(pillCover);
         this._mediaView.connect('look-changed', () => this._syncNotchColor());
+        this._mediaView.connect('lyrics-toggled', (_view, isShown) => this._settings.set('lyrics', isShown));
         this.add_child(this._compactOverlay);
         this._compactBox.bind_property('opacity', this._compactOverlay, 'opacity', GObject.BindingFlags.SYNC_CREATE);
     }
@@ -921,9 +919,10 @@ const NotchIsland = GObject.registerClass({
         }, this);
     }
 
+    // The bar stretches over the room the column has, so names, bars and values line up at any panel width.
     _buildBarRow(parent, name) {
         const row = new St.BoxLayout({style_class: 'notch-row'});
-        const track = new St.Widget({style_class: 'notch-bar-track', width: BAR_WIDTH, y_align: Clutter.ActorAlign.CENTER});
+        const track = new St.Widget({style_class: 'notch-bar-track', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         const fill = new St.Widget({style_class: 'notch-bar-fill', width: 0});
         const valueLabel = new St.Label({style_class: 'notch-stat-value', y_align: Clutter.ActorAlign.CENTER});
         track.add_child(fill);
@@ -931,14 +930,24 @@ const NotchIsland = GObject.registerClass({
         row.add_child(track);
         row.add_child(valueLabel);
         parent.add_child(row);
-        return {row, fill, valueLabel};
+        const bar = {row, track, fill, valueLabel, fraction: 0};
+        track.connect('notify::width', () => this._paintBarFill(bar));
+        return bar;
+    }
+
+    _paintBarFill(bar) {
+        bar.fill.width = Math.round(bar.track.width * bar.fraction);
+    }
+
+    _setBarLevel(bar, percent, color) {
+        bar.fraction = Math.min(Math.max(percent, 0), 100) / 100;
+        this._paintBarFill(bar);
+        bar.fill.style = color ? `background-color: ${color};` : null;
+        bar.valueLabel.text = `${percent}%`;
     }
 
     _setBar(bar, percent) {
-        const color = percentColorOf(percent);
-        bar.fill.width = Math.round(BAR_WIDTH * Math.min(Math.max(percent, 0), 100) / 100);
-        bar.fill.style = color ? `background-color: ${color};` : null;
-        bar.valueLabel.text = `${percent}%`;
+        this._setBarLevel(bar, percent, percentColorOf(percent));
     }
 
     offerUsage(usage) {
@@ -949,22 +958,24 @@ const NotchIsland = GObject.registerClass({
     setUsage(usage) {
         this._usage = usage;
         this._usageBox.destroy_all_children();
-        const limits = usage?.limits ?? [];
+        // Only the session and the all-models weekly limit show; per-model weekly limits are left out.
+        const labelOf = limit => limit.label ?? USAGE_LABELS[limit.kind] ?? limit.kind.replace(/_/g, ' ');
+        const limits = (usage?.limits ?? []).filter(limit => Object.values(USAGE_LABELS).includes(labelOf(limit)));
         if (limits.length === 0) {
             this._usageBox.add_child(new St.Label({
                 style_class: 'notch-empty',
                 text: this._isFetchingUsage ? 'Checking usage...' : 'No usage reading yet',
             }));
         }
+        // Each limit is a bar row with its reset time on a small line of its own under the percentage.
         for (const limit of limits) {
-            const label = limit.label ?? USAGE_LABELS[limit.kind] ?? limit.kind.replace(/_/g, ' ');
-            const bar = this._buildBarRow(this._usageBox, label);
-            this._setBar(bar, currentPercentOf(limit));
-            bar.row.add_child(new St.Label({
-                style_class: 'notch-reset',
-                text: this._resetTextOf(limit),
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
+            const label = labelOf(limit);
+            const limitBox = new St.BoxLayout({style_class: 'notch-usage-limit', vertical: true});
+            this._usageBox.add_child(limitBox);
+            this._setBar(this._buildBarRow(limitBox, label), currentPercentOf(limit));
+            const resetText = this._resetTextOf(limit);
+            if (resetText)
+                limitBox.add_child(new St.Label({style_class: 'notch-reset', text: resetText, x_align: Clutter.ActorAlign.END}));
         }
         if (this._mode === 'expanded')
             this._resize();
@@ -1009,8 +1020,9 @@ const NotchIsland = GObject.registerClass({
     }
 
     _resetTextOf(limit) {
+        // The CLI's own reset text ends in a time zone, such as "(Asia/Calcutta)", that only takes room.
         if (limit.reset_text)
-            return `resets ${limit.reset_text}`;
+            return `resets ${limit.reset_text.replace(/\s*\([^)]*\)\s*$/, '')}`;
         const resetTime = resetTimeOf(limit);
         if (!resetTime)
             return '';
@@ -1121,6 +1133,7 @@ const NotchIsland = GObject.registerClass({
 
     _applyMediaFeatures() {
         this._mediaView.setFeatures({
+            lyrics: this._settings.get('lyrics'),
             particles: this._settings.get('particles'),
             equalizer: this._settings.get('equalizer'),
         });

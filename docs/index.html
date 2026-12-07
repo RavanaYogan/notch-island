@@ -32,7 +32,7 @@
   "applicationCategory": "UtilitiesApplication",
   "applicationSubCategory": "GNOME Shell extension",
   "operatingSystem": "Linux (GNOME Shell 46: Ubuntu 24.04, Fedora 40)",
-  "softwareVersion": "2.1",
+  "softwareVersion": "2.2",
   "license": "https://opensource.org/licenses/MIT",
   "url": "https://ravanayogan.github.io/notch-island/",
   "downloadUrl": "https://github.com/RavanaYogan/notch-island/releases/latest",
@@ -77,14 +77,68 @@
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Ubuntu, Cantarell, sans-serif; }
   a { color: var(--accent); }
   main { max-width: 960px; margin: 0 auto; padding: 0 20px 64px; }
-  .notch { width: 260px; height: 34px; margin: 0 auto; background: #000; border-radius: 0 0 18px 18px; display: flex; align-items: center; justify-content: center; gap: 10px; color: #fff; font-weight: 700; font-size: 14px; }
-  .notch .bars { display: flex; gap: 3px; align-items: center; }
-  .notch .bars i { display: block; width: 3px; border-radius: 3px; background: linear-gradient(#b5ff9a, #4cd964); animation: pulse 0.9s ease-in-out infinite alternate; }
+  .notch { --c1: #ff6b6b; --c2: #8e54e9; --spring: cubic-bezier(.2, 1.2, .4, 1); position: fixed; top: 0; left: 50%; z-index: 10; transform: translateX(-50%); width: 260px; height: 34px; overflow: hidden; background: #000; border-radius: 0 0 18px 18px; color: #fff; cursor: pointer; outline: none; box-shadow: 0 0 0 1px rgba(255, 255, 255, .06); transition: width .5s var(--spring), height .5s var(--spring), border-radius .5s ease; }
+  .notch.open { width: min(600px, calc(100vw - 16px)); height: 300px; border-radius: 0 0 32px 32px; cursor: default; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 18px 50px rgba(0, 0, 0, .6); }
+  .notch:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  .notch [hidden] { display: none !important; }
+  .notch button { font: inherit; color: #fff; border: 0; cursor: pointer; }
+  .notch svg { fill: currentColor; }
+  .notch-pill { position: absolute; top: 0; left: 0; right: 0; height: 34px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; transition: opacity .2s ease; }
+  .notch.open .notch-pill { opacity: 0; pointer-events: none; }
+  .notch-panel { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: min(600px, calc(100vw - 16px)); padding: 14px 20px 20px; opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility 0s linear .2s; }
+  .notch.open .notch-panel { opacity: 1; visibility: visible; transition: opacity .25s ease .15s, visibility 0s; }
+  .panel-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .panel-time { font-size: 28px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .panel-date { flex: 1; min-width: 0; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .panel-tabs { display: flex; gap: 8px; }
+  .panel-tabs button { width: 32px; height: 32px; border-radius: 50%; background: #1c1c1f; display: grid; place-items: center; transition: background .2s ease; }
+  .panel-tabs button:hover { background: #2c2c30; }
+  .panel-tabs button[aria-pressed="true"] { background: var(--accent); }
+  .panel-tabs svg { width: 16px; height: 16px; }
+  .view-home { display: grid; grid-template-columns: auto 1fr; gap: 24px; }
+  .cal-month { text-align: center; font-size: 13px; font-weight: 600; background: #1c1c1f; border-radius: 999px; padding: 3px 0; margin-bottom: 6px; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 26px); gap: 4px; font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
+  .cal-grid span { height: 26px; line-height: 26px; border-radius: 50%; background: #1c1c1f; }
+  .cal-grid .day-name { height: 16px; line-height: 16px; background: none; color: var(--muted); }
+  .cal-grid .other { color: #5a5a60; }
+  .cal-grid .today { background: var(--accent); font-weight: 700; }
+  .stats { min-width: 0; }
+  .stats h4 { margin: 0 0 6px; font-size: 11px; letter-spacing: .06em; color: var(--muted); }
+  .stats section + section { border-top: 1px solid #222; margin-top: 10px; padding-top: 10px; }
+  .stat { display: grid; grid-template-columns: 58px 1fr 38px; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; line-height: 22px; }
+  .stat-track { display: block; height: 6px; background: #2a2a2e; border-radius: 3px; overflow: hidden; }
+  .stat-fill { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 3px; transition: width .8s ease; }
+  .stat-value { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stat-reset { text-align: right; font-size: 11px; line-height: 14px; color: var(--muted); margin-bottom: 4px; }
+  .session { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; line-height: 22px; }
+  .session i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .session span { margin-left: auto; color: var(--muted); font-weight: 400; }
+  .net { white-space: pre; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .view-media { display: flex; flex-direction: column; gap: 12px; }
+  .track-row { display: flex; align-items: center; gap: 12px; }
+  .cover { flex: none; width: 56px; height: 56px; border-radius: 12px; background: linear-gradient(135deg, var(--c1), var(--c2)); transition: background .4s ease; }
+  .track-text { flex: 1; min-width: 0; line-height: 1.35; }
+  .track-title, .track-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track-title { font-weight: 700; }
+  .track-artist { color: var(--muted); font-size: 13px; }
+  .progress-row { display: grid; grid-template-columns: 38px 1fr 38px; gap: 8px; align-items: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .progress-row span:last-child { text-align: right; }
+  .progress { height: 4px; background: #2a2a2e; border-radius: 2px; overflow: hidden; cursor: pointer; }
+  .progress-fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--c1), var(--c2)); }
+  .controls { display: flex; justify-content: center; gap: 18px; }
+  .controls button { width: 38px; height: 38px; border-radius: 50%; background: none; display: grid; place-items: center; transition: background .2s ease; }
+  .controls button:hover { background: #1c1c1f; }
+  .controls svg { width: 20px; height: 20px; }
+  .controls .play svg { width: 26px; height: 26px; }
+  .notch .bars { display: flex; gap: 3px; align-items: center; height: 16px; }
+  .notch .bars i { display: block; width: 3px; border-radius: 3px; background: linear-gradient(var(--c1), var(--c2)); animation: pulse 0.9s ease-in-out infinite alternate; }
   .notch .bars i:nth-child(1) { height: 8px; } .notch .bars i:nth-child(2) { height: 14px; animation-delay: .2s; }
   .notch .bars i:nth-child(3) { height: 10px; animation-delay: .4s; } .notch .bars i:nth-child(4) { height: 16px; animation-delay: .1s; }
+  .notch.paused .bars i { animation-play-state: paused; }
   @keyframes pulse { to { transform: scaleY(0.4); } }
-  @media (prefers-reduced-motion: reduce) { .notch .bars i { animation: none; } }
-  header { text-align: center; padding: 56px 0 32px; }
+  @media (max-width: 560px) { .calendar { display: none; } .view-home { grid-template-columns: 1fr; } .panel-time { font-size: 24px; } }
+  @media (prefers-reduced-motion: reduce) { .notch .bars i { animation: none; } .notch, .notch-pill, .notch-panel, .stat-fill { transition: none; } }
+  header { text-align: center; padding: 90px 0 32px; }
   h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.15; margin: 0 0 12px; }
   .lead { color: var(--muted); font-size: 1.15rem; max-width: 680px; margin: 0 auto 28px; }
   .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
@@ -107,7 +161,54 @@
 </style>
 </head>
 <body>
-<div class="notch" aria-hidden="true"><span>13:26</span><span class="bars"><i></i><i></i><i></i><i></i></span></div>
+<div class="notch" id="notch" tabindex="0" role="group" aria-expanded="false" aria-label="Notch Island live demo: hover or tap to open">
+  <div class="notch-pill" aria-hidden="true"><span id="pill-time"></span><span class="bars"><i></i><i></i><i></i><i></i></span></div>
+  <div class="notch-panel" id="notch-panel">
+    <div class="panel-top">
+      <span class="panel-time" id="panel-time"></span>
+      <span class="panel-date" id="panel-date"></span>
+      <span class="panel-tabs">
+        <button type="button" data-view="home" aria-pressed="true" aria-label="Home"><svg viewBox="0 0 16 16"><path d="M8 1.5 1 7.6l1 1.1 1-.9V14h4v-4h2v4h4V7.8l1 .9 1-1.1z"/></svg></button>
+        <button type="button" data-view="media" aria-pressed="false" aria-label="Media"><svg viewBox="0 0 16 16"><path d="M6 2v8.3A2.5 2.5 0 1 0 7.5 12.5V5.5L13 4.3v4.5a2.5 2.5 0 1 0 1.5 2.2V1z"/></svg></button>
+      </span>
+    </div>
+    <div class="view-home" data-view="home">
+      <div class="calendar"><div class="cal-month" id="cal-month"></div><div class="cal-grid" id="cal-grid"></div></div>
+      <div class="stats">
+        <section>
+          <h4>AI SESSIONS</h4>
+          <div class="session"><i></i>notch-island<span>working</span></div>
+        </section>
+        <section>
+          <h4>AI USAGE</h4>
+          <div class="stat"><span>Session</span><span class="stat-track"><span class="stat-fill" id="usage-session"></span></span><span class="stat-value">34%</span></div>
+          <div class="stat-reset" id="reset-session"></div>
+          <div class="stat"><span>Weekly</span><span class="stat-track"><span class="stat-fill" id="usage-weekly"></span></span><span class="stat-value">61%</span></div>
+          <div class="stat-reset" id="reset-weekly"></div>
+        </section>
+        <section>
+          <h4>SYSTEM</h4>
+          <div class="stat"><span>CPU</span><span class="stat-track"><span class="stat-fill" id="cpu-fill"></span></span><span class="stat-value" id="cpu-value"></span></div>
+          <div class="stat"><span>RAM</span><span class="stat-track"><span class="stat-fill" id="ram-fill"></span></span><span class="stat-value" id="ram-value"></span></div>
+          <div class="net" id="net"></div>
+        </section>
+      </div>
+    </div>
+    <div class="view-media" data-view="media" hidden>
+      <div class="track-row">
+        <div class="cover"></div>
+        <div class="track-text"><div class="track-title" id="track-title"></div><div class="track-artist">Notch Island demo</div></div>
+        <span class="bars"><i></i><i></i><i></i><i></i></span>
+      </div>
+      <div class="progress-row"><span id="track-elapsed"></span><div class="progress" id="progress"><div class="progress-fill" id="progress-fill"></div></div><span id="track-remaining"></span></div>
+      <div class="controls">
+        <button type="button" id="track-previous" aria-label="Previous"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zm11 0v12L6 8z"/></svg></button>
+        <button type="button" class="play" id="track-play" aria-label="Pause"><svg viewBox="0 0 16 16"><path id="play-icon" d="M4 2h3v12H4zm5 0h3v12H9z"/></svg></button>
+        <button type="button" id="track-next" aria-label="Next"><svg viewBox="0 0 16 16"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
+      </div>
+    </div>
+  </div>
+</div>
 <main>
   <header>
     <h1>Notch Island for Linux</h1>
@@ -158,6 +259,12 @@
   </figure>
 
   <figure>
+    <img src="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/ai.png" width="640" height="431"
+      alt="Notch Island on Linux showing AI agent sessions and AI usage limits with reset times next to the calendar and system monitor">
+    <figcaption>AI sessions and usage: your coding agent's status, and Session and Weekly limits with their reset times.</figcaption>
+  </figure>
+
+  <figure>
     <img src="https://raw.githubusercontent.com/RavanaYogan/notch-island/main/screenshots/timer.png" width="640" height="293"
       alt="Notch Island timer, stopwatch and Pomodoro on Linux">
   </figure>
@@ -184,6 +291,159 @@ gnome-extensions install --force notch-island.zip</code></pre>
   <a href="https://github.com/RavanaYogan/notch-island">Source code</a> ·
   <a href="https://github.com/RavanaYogan/notch-island/releases">Releases</a> ·
   <a href="https://github.com/RavanaYogan/notch-island/issues">Report an issue</a>
+  <p>Made by <a href="https://github.com/RavanaYogan">RavanaYogan</a></p>
 </footer>
+<script>
+  const notch = document.getElementById('notch');
+  const panel = document.getElementById('notch-panel');
+  const byId = id => document.getElementById(id);
+  const PAUSE_ICON = 'M4 2h3v12H4zm5 0h3v12H9z';
+  const PLAY_ICON = 'M4 2v12l10-6z';
+  const TRACKS = [
+    {title: 'Midnight Static', colors: ['#ff6b6b', '#8e54e9'], length: 204},
+    {title: 'Paper Satellites', colors: ['#43cea2', '#185a9d'], length: 187},
+    {title: 'Golden Hour Drive', colors: ['#f7971e', '#ff5e62'], length: 231},
+  ];
+  let trackIndex = 0;
+  let trackPosition = 72;
+  let isPlaying = true;
+  let calendarDay = '';
+
+  const timeOf = date => date.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false});
+  const minutesOf = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const hoursFromNow = hours => new Date(Date.now() + hours * 3600000);
+
+  function buildCalendar(now) {
+    byId('cal-month').textContent = now.toLocaleDateString([], {month: 'long'});
+    const grid = byId('cal-grid');
+    grid.replaceChildren();
+    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+    for (let weekday = 0; weekday < 7; weekday++) {
+      const name = document.createElement('span');
+      name.className = 'day-name';
+      name.textContent = new Date(2023, 0, 1 + weekday).toLocaleDateString([], {weekday: 'narrow'});
+      grid.append(name);
+    }
+    for (let cell = 0; cell < 42; cell++) {
+      const day = new Date(now.getFullYear(), now.getMonth(), 1 - firstDay.getDay() + cell);
+      const dayCell = document.createElement('span');
+      dayCell.textContent = String(day.getDate()).padStart(2, '0');
+      if (day.getMonth() !== now.getMonth()) dayCell.className = 'other';
+      else if (day.getDate() === now.getDate()) dayCell.className = 'today';
+      grid.append(dayCell);
+    }
+  }
+
+  function updateClock() {
+    const now = new Date();
+    byId('pill-time').textContent = timeOf(now);
+    byId('panel-time').textContent = timeOf(now);
+    byId('panel-date').textContent = now.toLocaleDateString([], {weekday: 'long', day: 'numeric', month: 'long'});
+    if (calendarDay !== now.toDateString()) {
+      calendarDay = now.toDateString();
+      buildCalendar(now);
+    }
+  }
+
+  function updateStats() {
+    const cpu = Math.round(6 + Math.random() * 30);
+    const ram = Math.round(38 + Math.random() * 5);
+    byId('cpu-fill').style.width = `${cpu}%`;
+    byId('cpu-value').textContent = `${cpu}%`;
+    byId('ram-fill').style.width = `${ram}%`;
+    byId('ram-value').textContent = `${ram}%`;
+    byId('net').textContent = `Down ${Math.round(20 + Math.random() * 400)} KB/s   Up ${Math.round(5 + Math.random() * 60)} KB/s`;
+    byId('usage-session').style.width = '34%';
+    byId('usage-weekly').style.width = '61%';
+    byId('reset-session').textContent = `resets ${timeOf(hoursFromNow(3))}`;
+    const weeklyReset = hoursFromNow(70);
+    byId('reset-weekly').textContent = `resets ${weeklyReset.toLocaleDateString([], {weekday: 'short'})} ${timeOf(weeklyReset)}`;
+  }
+
+  function showTrack() {
+    const track = TRACKS[trackIndex];
+    notch.style.setProperty('--c1', track.colors[0]);
+    notch.style.setProperty('--c2', track.colors[1]);
+    byId('track-title').textContent = track.title;
+    showProgress();
+  }
+
+  function showProgress() {
+    const length = TRACKS[trackIndex].length;
+    byId('progress-fill').style.width = `${trackPosition / length * 100}%`;
+    byId('track-elapsed').textContent = minutesOf(trackPosition);
+    byId('track-remaining').textContent = `-${minutesOf(length - trackPosition)}`;
+  }
+
+  function changeTrack(step) {
+    trackIndex = (trackIndex + step + TRACKS.length) % TRACKS.length;
+    trackPosition = 0;
+    showTrack();
+  }
+
+  function setPlaying(playing) {
+    isPlaying = playing;
+    notch.classList.toggle('paused', !playing);
+    byId('play-icon').setAttribute('d', playing ? PAUSE_ICON : PLAY_ICON);
+    byId('track-play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  }
+
+  function tick() {
+    updateClock();
+    if (!isPlaying) return;
+    trackPosition++;
+    if (trackPosition >= TRACKS[trackIndex].length) changeTrack(1);
+    else showProgress();
+  }
+
+  function fitHeight() {
+    if (notch.classList.contains('open')) notch.style.height = `${panel.offsetHeight}px`;
+  }
+
+  function setOpen(isOpen) {
+    notch.classList.toggle('open', isOpen);
+    notch.setAttribute('aria-expanded', String(isOpen));
+    if (isOpen) {
+      updateStats();
+      fitHeight();
+    } else {
+      notch.style.height = '';
+    }
+  }
+
+  function showView(name) {
+    for (const view of panel.querySelectorAll('[data-view]:not(button)')) view.hidden = view.dataset.view !== name;
+    for (const tab of panel.querySelectorAll('button[data-view]')) tab.setAttribute('aria-pressed', String(tab.dataset.view === name));
+    fitHeight();
+  }
+
+  notch.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') setOpen(true); });
+  notch.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') setOpen(false); });
+  notch.addEventListener('click', event => { event.stopPropagation(); if (!notch.classList.contains('open')) setOpen(true); });
+  notch.addEventListener('keydown', event => {
+    if (event.key === 'Escape') setOpen(false);
+    else if (event.target === notch && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      setOpen(!notch.classList.contains('open'));
+    }
+  });
+  document.addEventListener('click', () => setOpen(false));
+  window.addEventListener('resize', fitHeight);
+  for (const tab of panel.querySelectorAll('button[data-view]')) tab.addEventListener('click', () => showView(tab.dataset.view));
+  byId('track-play').addEventListener('click', () => setPlaying(!isPlaying));
+  byId('track-previous').addEventListener('click', () => { if (trackPosition > 3) { trackPosition = 0; showProgress(); } else changeTrack(-1); });
+  byId('track-next').addEventListener('click', () => changeTrack(1));
+  byId('progress').addEventListener('click', event => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    trackPosition = Math.floor((event.clientX - bounds.left) / bounds.width * TRACKS[trackIndex].length);
+    showProgress();
+  });
+
+  showTrack();
+  updateClock();
+  updateStats();
+  setInterval(tick, 1000);
+  setInterval(() => { if (notch.classList.contains('open')) updateStats(); }, 2000);
+</script>
 </body>
 </html>

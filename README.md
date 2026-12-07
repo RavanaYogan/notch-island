@@ -1,4 +1,4 @@
-# Notch Island: Dynamic Island and MacBook notch for GNOME on Linux
+# Notch Island for Linux: Dynamic Island and MacBook notch for your PC
 
 [![Latest release](https://img.shields.io/github/v/release/RavanaYogan/notch-island)](https://github.com/RavanaYogan/notch-island/releases/latest)
 [![GNOME Shell 46](https://img.shields.io/badge/GNOME%20Shell-46-4a86cf)](https://www.gnome.org/)
@@ -8,13 +8,16 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **Notch Island** is a free, open-source GNOME Shell extension that brings a MacBook-style notch and
-iPhone-style Dynamic Island to the Linux desktop. It sits at the top centre of your screen as a small
+iPhone-style Dynamic Island to the Linux desktop. It draws its own notch, so any Linux PC or laptop gets
+one, with or without a hardware notch. It sits at the top centre of your screen as a small
 black pill with the time, shows **live activities** (charging, volume, brightness, Bluetooth earbuds,
 downloads, a running timer) right in the pill, and grows into a full panel when you hover over it: a
-calendar, a CPU, RAM, battery and network monitor, notifications, a media player with shuffle and repeat,
+calendar, a CPU, RAM, battery and network monitor, notifications, a media player with lyrics, shuffle and repeat,
 a timer with stopwatch and Pomodoro, a drag-and-drop file shelf, searchable clipboard history and a
 control centre. It runs on Ubuntu 24.04, Fedora 40 and any Linux distribution with GNOME Shell 46, on
 Wayland and X11, with no extra packages to install.
+
+Website: **[ravanayogan.github.io/notch-island](https://ravanayogan.github.io/notch-island/)**
 
 <p align="center">
   <img src="screenshots/home.png" width="640"
@@ -32,7 +35,7 @@ Done by Malan Amirtha Yogan
 - **Dynamic Island for Linux**: live activities for charging, volume and brightness keys, Bluetooth
   headsets, downloads and timers, right in the closed pill.
 - **Everything one hover away**: calendar, system monitor, battery time left, Bluetooth battery
-  levels, notifications, media controls with shuffle and repeat, timer, file shelf, clipboard and quick
+  levels, notifications, media controls with lyrics, shuffle and repeat, timer, file shelf, clipboard and quick
   settings.
 - **Light on your machine**: stats are sampled only while the panel is open, animations stop when
   nothing is on screen, and there is no background service, daemon or tracking.
@@ -57,13 +60,16 @@ Done by Malan Amirtha Yogan
   for a compact card of what is playing: the song cover or video thumbnail with title, artist and
   the equaliser, a progress bar in the cover's colour you can click to seek, previous, play/pause
   and next (they jump 10 seconds on videos without a previous or next one), shuffle and repeat
-  (off, all, this song) for players that offer them, and the sound slider (click the speaker to
-  mute), over soft particles drifting in the cover's colours. The panel narrows while the card
+  (off, all, this song) for players that offer them, a lyrics button that lights up when the song has
+  synced lyrics and, when on, shows them one line at a time above the progress bar, and the sound
+  slider (click the speaker to mute), over soft particles drifting in the cover's colours. The panel narrows while the card
   shows. Click the time or the music icon to go back. With more than one player open, swipe
   sideways with two fingers on the card, or click the app icons under it, to switch between them.
   While music plays, the closed pill shows the cover at its left edge and the equaliser at its
   right, over a see-through gradient of the cover's colours. Works with any player that supports
   MPRIS (Spotify, Rhythmbox, VLC, browsers playing YouTube and more).
+  Lyrics come from [lrclib.net](https://lrclib.net): when the media card opens, the song's title,
+  artist and length are sent there. Nothing is sent while the notch stays closed.
 - **Timer**: the alarm icon opens a timer (presets from 1 minute to 1 hour, or minus and plus a
   minute), a stopwatch and Pomodoro (25 minute focus rounds with 5 minute breaks and a 15 minute break
   after the fourth, Skip to move on). The time keeps running in the closed pill, and a sound and an
@@ -108,15 +114,15 @@ Done by Malan Amirtha Yogan
 
 | Media player | Settings |
 | --- | --- |
-| <img src="screenshots/media.png" width="420" alt="Notch Island media player on Linux: song cover, title, artist, playback controls and progress over a blurred backdrop"> | <img src="screenshots/settings.png" width="420" alt="Notch Island settings screen: particles and pill equaliser options with live previews"> |
+| <img src="screenshots/media.png" width="420" alt="Notch Island media player on Linux: song cover, title, artist, equaliser, a lyric line, progress bar, shuffle, repeat and volume over a blurred backdrop"> | <img src="screenshots/settings.png" width="420" alt="Notch Island settings screen: particles and pill equaliser options with live previews"> |
 
 | Timer and Pomodoro | File shelf |
 | --- | --- |
 | <img src="screenshots/timer.png" width="420" alt="Notch Island Pomodoro timer for GNOME: focus round countdown with breaks, pause, reset and skip"> | <img src="screenshots/shelf.png" width="420" alt="Notch Island file shelf: files dragged onto the notch, ready to copy, open or show in their folder"> |
 
-The closed pill with the music equaliser beside the time:
+The closed pill while music plays, with the cover on the left and the equaliser on the right:
 
-<img src="screenshots/pill.png" alt="Notch Island closed pill on the GNOME top bar showing the time and a music equaliser">
+<img src="screenshots/pill.png" alt="Notch Island closed pill on the GNOME top bar showing the song cover, the time and a music equaliser">
 
 ## Requirements
 
@@ -172,7 +178,7 @@ gnome-extensions install --force notch-island.zip
 git -C ~/.local/share/gnome-shell/extensions/notch-island@ravanayogan.github.io pull
 ```
 
-After restarting, check that the new version is running (for example `Version: 2.1 (12)`):
+After restarting, check that the new version is running (for example `Version: 2.2 (13)`):
 
 ```sh
 gnome-extensions info notch-island@ravanayogan.github.io
@@ -198,7 +204,7 @@ to compile. Clone it into your extensions folder and you are running the source.
 | Area | API |
 | --- | --- |
 | UI and animation | St, Clutter, `ease()` transitions, Cairo drawing for covers and the progress bar |
-| Media | MPRIS over D-Bus, Gvc (PulseAudio and PipeWire) for volume |
+| Media | MPRIS over D-Bus, Gvc (PulseAudio and PipeWire) for volume, lrclib.net over libsoup 3 for lyrics |
 | Battery | UPower `DisplayDevice` over the system bus |
 | Bluetooth | GnomeBluetooth 3.0 (BlueZ) devices and battery levels |
 | Network and power | NetworkManager (libnm), power-profiles-daemon, gsd-rfkill, gsd-power brightness |
@@ -214,7 +220,7 @@ to compile. Clone it into your extensions folder and you are running the source.
 | --- | --- |
 | `extension.js` | The notch itself: pill, alert and activity modes, the open panel, and wiring of every source |
 | `mediaPlayer.js` | MPRIS players, the media card, player switching and swipe |
-| `mediaVisuals.js` | Drifting particles and the pill equaliser |
+| `mediaVisuals.js` | Synced lyrics lookup, drifting particles and the pill equaliser |
 | `timer.js` | Timer, stopwatch and Pomodoro clock and its screen |
 | `shelf.js` | File shelf screen and reading dragged files |
 | `devices.js` | Battery (UPower) and Bluetooth device watchers |
@@ -293,7 +299,9 @@ Any player that supports MPRIS, such as Spotify, Rhythmbox, VLC, and Firefox or 
 YouTube.
 
 **Does it send any data?**
-No. There is no tracking, and Notch Island makes no network requests of its own.
+There is no tracking. The only network request is the synced lyrics lookup on
+[lrclib.net](https://lrclib.net), made when the media card is open: the song's title, artist and length
+are sent there.
 
 **Can I drag files back out of the shelf?**
 Not yet: GNOME Shell does not let an extension start a drag into an app. Click the copy button on a

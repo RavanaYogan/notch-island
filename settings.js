@@ -29,6 +29,7 @@ const SETTING_DEFAULTS = Object.freeze({
     panelStyle: 'system',
     pillSize: 'medium',
     panelWidth: 'standard',
+    lyrics: false,
     particles: true,
     particleAmount: 'normal',
     particleSpeed: 'normal',

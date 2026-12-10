@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check and package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Validate metadata.json
+        run: |
+          jq -e '
+            .uuid == "notch-island@ravanayogan.github.io"
+            and (.name | length > 0)
+            and (.description | length > 0)
+            and (.["shell-version"] | type == "array" and length > 0)
+            and (.version | type == "number")
+          ' metadata.json > /dev/null
+
+      - name: Check JavaScript syntax
+        run: |
+          status=0
+          for file in $(git ls-files '*.js'); do
+            cp "$file" "$RUNNER_TEMP/check.mjs"
+            if ! node --check "$RUNNER_TEMP/check.mjs" 2> "$RUNNER_TEMP/error.txt"; then
+              echo "::error file=$file::$(grep -m 1 -E 'Error' "$RUNNER_TEMP/error.txt")"
+              cat "$RUNNER_TEMP/error.txt"
+              status=1
+            fi
+          done
+          exit $status
+
+      - name: Check local imports exist
+        run: |
+          status=0
+          for file in $(git ls-files '*.js'); do
+            for target in $(grep -o -E "from '\.{1,2}/[^']+'" "$file" | sed -E "s/^from '(.*)'$/\1/"); do
+              if [ ! -f "$(dirname "$file")/$target" ]; then
+                echo "::error file=$file::imports $target, which does not exist"
+                status=1
+              fi
+            done
+          done
+          exit $status
+
+      - name: Check icons are valid SVG
+        run: |
+          python3 -c "import sys, xml.etree.ElementTree as tree; [tree.parse(path) for path in sys.argv[1:]]" icons/*.svg
+
+      - name: Package extension
+        run: |
+          zip -q -r notch-island@ravanayogan.github.io.shell-extension.zip \
+            metadata.json stylesheet.css LICENSE icons $(git ls-files '*.js')
+          unzip -l notch-island@ravanayogan.github.io.shell-extension.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notch-island-extension
+          path: notch-island@ravanayogan.github.io.shell-extension.zip
+          retention-days: 14

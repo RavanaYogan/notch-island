@@ -331,4 +331,3 @@ export const TimerView = GObject.registerClass({
         return clock.isActive ? `${clock.timerMinutes} min timer` : 'Pick a time';
     }
 });
-const broken = {;

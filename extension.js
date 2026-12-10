@@ -22,7 +22,7 @@ import {NotificationFeed} from './notifications.js';
 import {NotchSettings, PANEL_WIDTHS, PILL_WIDTHS} from './settings.js';
 import {FileShelf, readDraggedUris} from './shelf.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
-import {TimerClock, TimerView, clockTextOf} from './missingModule.js';
+import {TimerClock, TimerView, clockTextOf} from './timer.js';
 import {TransferWatch} from './transfers.js';
 
 const EQUALIZER_GAP = 10;

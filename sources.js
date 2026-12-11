@@ -4,6 +4,7 @@ import GLib from 'gi://GLib';
 const STATUS_FILE_NAME = 'telegram-approve-status.json';
 const READ_DELAY_MS = 150;
 const VIRTUAL_INTERFACE = /^(lo|docker|veth|br-|virbr|tun|tap|wg)/;
+const USAGE_TIMEOUT_SECONDS = 30;
 const USAGE_LINE = /^Current (session|week)(?: \(([^)]+)\))?:\s*(\d+(?:\.\d+)?)% used(?:\s*\S\s*resets\s+(.+?))?\s*$/;
 const textDecoder = new TextDecoder();
 
@@ -74,7 +75,29 @@ export async function fetchCliUsage(cliPath, cancellable) {
     });
     launcher.set_cwd(GLib.get_tmp_dir());
     const usageProcess = launcher.spawnv([cliPath, '--safe-mode', '-p', '/usage']);
-    const [stdout] = await usageProcess.communicate_utf8_async(null, cancellable);
+    // A CLI that hangs (no network, a login prompt) is stopped and the read abandoned, so the panel never
+    // waits on it for good; a child still holding the pipe open would otherwise keep the read going.
+    const readCancellable = new Gio.Cancellable();
+    const parentCancelledId = cancellable?.connect(() => readCancellable.cancel()) ?? 0;
+    let timeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, USAGE_TIMEOUT_SECONDS, () => {
+        timeoutId = 0;
+        usageProcess.force_exit();
+        readCancellable.cancel();
+        return GLib.SOURCE_REMOVE;
+    });
+    let stdout;
+    try {
+        [stdout] = await usageProcess.communicate_utf8_async(null, readCancellable);
+    } catch (readError) {
+        if (timeoutId === 0 && !cancellable?.is_cancelled())
+            throw new Error(`no answer from ${cliPath} within ${USAGE_TIMEOUT_SECONDS}s`);
+        throw readError;
+    } finally {
+        if (timeoutId)
+            GLib.source_remove(timeoutId);
+        if (parentCancelledId)
+            cancellable.disconnect(parentCancelledId);
+    }
     const limits = [];
     for (const line of (stdout ?? '').split('\n')) {
         const match = USAGE_LINE.exec(line.trim());
@@ -89,7 +112,12 @@ export async function fetchCliUsage(cliPath, cancellable) {
             reset_text: resetText?.replace(/\s*\([^)]*\)$/, '') ?? null,
         });
     }
-    return limits.length > 0 ? {limits, updated_at: Math.floor(Date.now() / 1000)} : null;
+    if (limits.length === 0)
+        return null;
+    // The CLI lists every window it tracks: no session line means no session window is running yet.
+    if (!limits.some(limit => limit.kind === 'five_hour'))
+        limits.unshift({kind: 'five_hour', label: 'Session', percent_used: 0, resets_at: null, reset_text: null, idle: true});
+    return {limits, updated_at: Math.floor(Date.now() / 1000)};
 }
 
 // CPU, memory and network use from /proc; rates are measured between two samples.

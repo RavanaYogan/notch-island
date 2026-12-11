@@ -39,8 +39,11 @@ const COLLAPSE_DELAY_MS = 350;
 const WAITING_ALERT_SECONDS = 8;
 const DONE_ALERT_SECONDS = 4;
 const STATS_INTERVAL_SECONDS = 2;
-const WARNING_PERCENT = 80;
-const CRITICAL_PERCENT = 95;
+// Usage bars (AI usage, CPU, memory) read green, then yellow from WARNING_PERCENT, then red from CRITICAL_PERCENT.
+const WARNING_PERCENT = 50;
+const CRITICAL_PERCENT = 80;
+const HEALTHY_COLOR = '#30d158';
+const WARNING_COLOR = '#ffcc00';
 const CRITICAL_COLOR = '#ff453a';
 const MAX_LISTED_SESSIONS = 6;
 const STATE_COLORS = {waiting: '#ff9f0a', busy: '#0a84ff', idle: '#30d158', unknown: '#8e8e93'};
@@ -101,7 +104,7 @@ function rateText(bytesPerSecond) {
 function percentColorOf(percent) {
     if (percent >= CRITICAL_PERCENT)
         return CRITICAL_COLOR;
-    return percent >= WARNING_PERCENT ? STATE_COLORS.waiting : null;
+    return percent >= WARNING_PERCENT ? WARNING_COLOR : HEALTHY_COLOR;
 }
 
 function usageLabelOf(limit) {

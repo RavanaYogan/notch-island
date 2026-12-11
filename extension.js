@@ -982,17 +982,18 @@ const NotchIsland = GObject.registerClass({
             this.setUsage(this._mergedUsage(usage));
     }
 
-    // Readings merge window by window, each keeping its own time: a report that leaves a window out never
-    // hides it, and an older report never overwrites a newer reading of the same window.
+    // Readings merge window by window, each keeping its own time (its read_at, else the report's): a report
+    // that leaves a window out never hides it, and an older reading never overwrites a newer one.
     _mergedUsage(usage) {
-        const readAt = usage.updated_at ?? 0;
+        const reportedAt = usage.updated_at ?? 0;
         const limitsByLabel = new Map((this._usage?.limits ?? []).map(limit => [usageLabelOf(limit), limit]));
         for (const limit of usage.limits) {
             const label = usageLabelOf(limit);
+            const readAt = limit.read_at ?? reportedAt;
             if (readAt >= (limitsByLabel.get(label)?.read_at ?? 0))
                 limitsByLabel.set(label, {...limit, read_at: readAt});
         }
-        return {limits: [...limitsByLabel.values()], updated_at: Math.max(readAt, this._usage?.updated_at ?? 0)};
+        return {limits: [...limitsByLabel.values()], updated_at: Math.max(reportedAt, this._usage?.updated_at ?? 0)};
     }
 
     setUsage(usage) {

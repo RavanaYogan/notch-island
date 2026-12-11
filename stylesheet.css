@@ -193,6 +193,14 @@
     spacing: 5px;
 }
 
+.notch-usage-header {
+    spacing: 6px;
+}
+
+.notch-usage-reload {
+    padding: 4px;
+}
+
 .notch-usage-limit {
     spacing: 1px;
 }

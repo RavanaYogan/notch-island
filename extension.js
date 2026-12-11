@@ -39,13 +39,17 @@ const COLLAPSE_DELAY_MS = 350;
 const WAITING_ALERT_SECONDS = 8;
 const DONE_ALERT_SECONDS = 4;
 const STATS_INTERVAL_SECONDS = 2;
-const WARNING_PERCENT = 80;
-const CRITICAL_PERCENT = 95;
+// Usage bars (AI usage, CPU, memory) read green, then yellow from WARNING_PERCENT, then red from CRITICAL_PERCENT.
+const WARNING_PERCENT = 50;
+const CRITICAL_PERCENT = 80;
+const HEALTHY_COLOR = '#30d158';
+const WARNING_COLOR = '#ffcc00';
 const CRITICAL_COLOR = '#ff453a';
 const MAX_LISTED_SESSIONS = 6;
 const STATE_COLORS = {waiting: '#ff9f0a', busy: '#0a84ff', idle: '#30d158', unknown: '#8e8e93'};
 const USAGE_LABELS = {five_hour: 'Session', seven_day: 'Weekly'};
 const USAGE_MAX_AGE_SECONDS = 120;
+const USAGE_ORDER = Object.values(USAGE_LABELS);
 const ALERT_ICONS = {waiting: 'dialog-warning-symbolic', idle: 'object-select-symbolic'};
 const NOTIFICATION_ALERT_SECONDS = 5;
 const CRITICAL_ALERT_SECONDS = 10;
@@ -100,7 +104,11 @@ function rateText(bytesPerSecond) {
 function percentColorOf(percent) {
     if (percent >= CRITICAL_PERCENT)
         return CRITICAL_COLOR;
-    return percent >= WARNING_PERCENT ? STATE_COLORS.waiting : null;
+    return percent >= WARNING_PERCENT ? WARNING_COLOR : HEALTHY_COLOR;
+}
+
+function usageLabelOf(limit) {
+    return limit.label ?? USAGE_LABELS[limit.kind] ?? limit.kind.replace(/_/g, ' ');
 }
 
 function resetTimeOf(limit) {
@@ -211,6 +219,7 @@ const NotchIsland = GObject.registerClass({
         this._interfaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this._usage = null;
         this._isFetchingUsage = false;
+        this._lastCliUsageAt = 0;
         this._usageCancellable = new Gio.Cancellable();
         this._hasStatusFile = false;
         this._cliPath = findCliPath();
@@ -721,7 +730,25 @@ const NotchIsland = GObject.registerClass({
         // Thin lines part the side sections; each shows only when there is a section above it.
         this._usageSeparator = new St.Widget({style_class: 'notch-separator', x_expand: true});
         side.add_child(this._usageSeparator);
-        this._usageTitle = new St.Label({style_class: 'notch-section-title', text: 'AI USAGE'});
+        // The title row carries when the numbers were read and a button that reads them again now.
+        this._usageTitle = new St.BoxLayout({style_class: 'notch-usage-header'});
+        this._usageTitle.add_child(new St.Label({
+            style_class: 'notch-section-title',
+            text: 'AI USAGE',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        this._usageUpdatedLabel = new St.Label({style_class: 'notch-reset', y_align: Clutter.ActorAlign.CENTER});
+        this._usageTitle.add_child(this._usageUpdatedLabel);
+        this._usageReloadButton = new St.Button({
+            style_class: 'notch-dismiss notch-usage-reload',
+            accessible_name: 'Check AI usage now',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({icon_name: 'view-refresh-symbolic', icon_size: 12}),
+        });
+        this._usageReloadButton.connect('clicked', () => this._refreshUsage());
+        this._usageTitle.add_child(this._usageReloadButton);
         side.add_child(this._usageTitle);
         this._usageBox = new St.BoxLayout({style_class: 'notch-usage', vertical: true});
         side.add_child(this._usageBox);
@@ -951,16 +978,31 @@ const NotchIsland = GObject.registerClass({
     }
 
     offerUsage(usage) {
-        if (usage && (usage.updated_at ?? 0) >= (this._usage?.updated_at ?? 0))
-            this.setUsage(usage);
+        if (usage?.limits?.length)
+            this.setUsage(this._mergedUsage(usage));
+    }
+
+    // Readings merge window by window, each keeping its own time: a report that leaves a window out never
+    // hides it, and an older report never overwrites a newer reading of the same window.
+    _mergedUsage(usage) {
+        const readAt = usage.updated_at ?? 0;
+        const limitsByLabel = new Map((this._usage?.limits ?? []).map(limit => [usageLabelOf(limit), limit]));
+        for (const limit of usage.limits) {
+            const label = usageLabelOf(limit);
+            if (readAt >= (limitsByLabel.get(label)?.read_at ?? 0))
+                limitsByLabel.set(label, {...limit, read_at: readAt});
+        }
+        return {limits: [...limitsByLabel.values()], updated_at: Math.max(readAt, this._usage?.updated_at ?? 0)};
     }
 
     setUsage(usage) {
         this._usage = usage;
         this._usageBox.destroy_all_children();
-        // Only the session and the all-models weekly limit show; per-model weekly limits are left out.
-        const labelOf = limit => limit.label ?? USAGE_LABELS[limit.kind] ?? limit.kind.replace(/_/g, ' ');
-        const limits = (usage?.limits ?? []).filter(limit => Object.values(USAGE_LABELS).includes(labelOf(limit)));
+        // Only the session and the all-models weekly limit show, session first; per-model weekly limits are left out.
+        const limits = (usage?.limits ?? [])
+            .filter(limit => USAGE_ORDER.includes(usageLabelOf(limit)))
+            .sort((first, second) => USAGE_ORDER.indexOf(usageLabelOf(first)) - USAGE_ORDER.indexOf(usageLabelOf(second)));
+        this._syncUsageHeader();
         if (limits.length === 0) {
             this._usageBox.add_child(new St.Label({
                 style_class: 'notch-empty',
@@ -969,7 +1011,7 @@ const NotchIsland = GObject.registerClass({
         }
         // Each limit is a bar row with its reset time on a small line of its own under the percentage.
         for (const limit of limits) {
-            const label = labelOf(limit);
+            const label = usageLabelOf(limit);
             const limitBox = new St.BoxLayout({style_class: 'notch-usage-limit', vertical: true});
             this._usageBox.add_child(limitBox);
             this._setBar(this._buildBarRow(limitBox, label), currentPercentOf(limit));
@@ -999,9 +1041,14 @@ const NotchIsland = GObject.registerClass({
         this._systemSeparator.visible = showsSessions || showsUsage;
     }
 
+    // Keyed on the last CLI reading, not on the bot's reports: those can carry only some windows.
     _refreshUsageIfStale() {
-        const ageSeconds = Date.now() / 1000 - (this._usage?.updated_at ?? 0);
-        if (!this._settings.get('aiStatus') || !this._cliPath || this._isFetchingUsage || ageSeconds < USAGE_MAX_AGE_SECONDS)
+        if (Date.now() / 1000 - this._lastCliUsageAt >= USAGE_MAX_AGE_SECONDS)
+            this._refreshUsage();
+    }
+
+    _refreshUsage() {
+        if (!this._settings.get('aiStatus') || !this._cliPath || this._isFetchingUsage)
             return;
         this._isFetchingUsage = true;
         this.setUsage(this._usage);
@@ -1009,7 +1056,8 @@ const NotchIsland = GObject.registerClass({
             if (this._usageCancellable.is_cancelled())
                 return;
             this._isFetchingUsage = false;
-            this.setUsage(usage ?? this._usage);
+            this._lastCliUsageAt = Date.now() / 1000;
+            this.setUsage(usage ? this._mergedUsage(usage) : this._usage);
         }).catch(fetchError => {
             if (this._usageCancellable.is_cancelled())
                 return;
@@ -1019,7 +1067,19 @@ const NotchIsland = GObject.registerClass({
         });
     }
 
+    _syncUsageHeader() {
+        this._usageReloadButton.reactive = !this._isFetchingUsage;
+        this._usageReloadButton.opacity = this._isFetchingUsage ? 90 : 255;
+        const updatedAt = this._usage?.updated_at ?? 0;
+        const timeFormat = this._interfaceSettings.get_string('clock-format') === '24h' ? '%H:%M' : '%-l:%M %p';
+        this._usageUpdatedLabel.text = this._isFetchingUsage
+            ? 'checking...'
+            : updatedAt ? `updated ${GLib.DateTime.new_from_unix_local(updatedAt).format(timeFormat)}` : '';
+    }
+
     _resetTextOf(limit) {
+        if (limit.idle)
+            return 'starts with your next message';
         // The CLI's own reset text ends in a time zone, such as "(Asia/Calcutta)", that only takes room.
         if (limit.reset_text)
             return `resets ${limit.reset_text.replace(/\s*\([^)]*\)\s*$/, '')}`;

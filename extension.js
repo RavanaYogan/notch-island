@@ -12,6 +12,7 @@ import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {SHELL_MAJOR, VERTICAL} from './compat.js';
 import {ClipboardHistory} from './clipboard.js';
 import {NotificationCentre} from './notificationCentre.js';
 import {ControlCentre} from './controlCentre.js';
@@ -39,11 +40,14 @@ const COLLAPSE_DELAY_MS = 350;
 const WAITING_ALERT_SECONDS = 8;
 const DONE_ALERT_SECONDS = 4;
 const STATS_INTERVAL_SECONDS = 2;
-// Usage bars (AI usage, CPU, memory) read green, then yellow from WARNING_PERCENT, then red from CRITICAL_PERCENT.
+// Usage bars (AI usage, CPU, memory) read green, then yellow from WARNING_PERCENT, orange from HIGH_PERCENT and red
+// from CRITICAL_PERCENT.
 const WARNING_PERCENT = 50;
+const HIGH_PERCENT = 65;
 const CRITICAL_PERCENT = 80;
 const HEALTHY_COLOR = '#30d158';
 const WARNING_COLOR = '#ffcc00';
+const HIGH_COLOR = '#ff9f0a';
 const CRITICAL_COLOR = '#ff453a';
 const MAX_LISTED_SESSIONS = 6;
 const STATE_COLORS = {waiting: '#ff9f0a', busy: '#0a84ff', idle: '#30d158', unknown: '#8e8e93'};
@@ -104,6 +108,8 @@ function rateText(bytesPerSecond) {
 function percentColorOf(percent) {
     if (percent >= CRITICAL_PERCENT)
         return CRITICAL_COLOR;
+    if (percent >= HIGH_PERCENT)
+        return HIGH_COLOR;
     return percent >= WARNING_PERCENT ? WARNING_COLOR : HEALTHY_COLOR;
 }
 
@@ -585,7 +591,7 @@ const NotchIsland = GObject.registerClass({
             gicon: iconOf(notification),
             y_align: Clutter.ActorAlign.CENTER,
         }));
-        const texts = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         const titleLine = new St.BoxLayout({style_class: 'notch-notification-title-line'});
         titleLine.add_child(new St.Label({
             style_class: 'notch-notification-title',
@@ -653,7 +659,7 @@ const NotchIsland = GObject.registerClass({
             visible: false,
         });
         this._alertIcon = new St.Icon({style_class: 'notch-alert-icon', y_align: Clutter.ActorAlign.CENTER});
-        const alertTexts = new St.BoxLayout({vertical: true, y_align: Clutter.ActorAlign.CENTER});
+        const alertTexts = new St.BoxLayout({...VERTICAL, y_align: Clutter.ActorAlign.CENTER});
         this._alertTitle = new St.Label({style_class: 'notch-alert-title'});
         this._alertDetail = new St.Label({style_class: 'notch-alert-detail'});
         alertTexts.add_child(this._alertTitle);
@@ -686,7 +692,7 @@ const NotchIsland = GObject.registerClass({
     _buildExpanded() {
         this._expandedBox = new St.BoxLayout({
             style_class: 'notch-expanded',
-            vertical: true,
+            ...VERTICAL,
             width: this._panelWidth(),
             x_align: Clutter.ActorAlign.START,
             y_align: Clutter.ActorAlign.START,
@@ -722,10 +728,10 @@ const NotchIsland = GObject.registerClass({
         const body = new St.BoxLayout({style_class: 'notch-body'});
         this._calendar = new Calendar.Calendar();
         this._calendar.setEventSource(new Calendar.EmptyEventSource());
-        const side = new St.BoxLayout({style_class: 'notch-side', vertical: true, x_expand: true});
+        const side = new St.BoxLayout({style_class: 'notch-side', ...VERTICAL, x_expand: true});
         this._sessionsTitle = new St.Label({style_class: 'notch-section-title', text: 'AI SESSIONS'});
         side.add_child(this._sessionsTitle);
-        this._sessionsBox = new St.BoxLayout({style_class: 'notch-sessions', vertical: true});
+        this._sessionsBox = new St.BoxLayout({style_class: 'notch-sessions', ...VERTICAL});
         side.add_child(this._sessionsBox);
         // Thin lines part the side sections; each shows only when there is a section above it.
         this._usageSeparator = new St.Widget({style_class: 'notch-separator', x_expand: true});
@@ -750,7 +756,7 @@ const NotchIsland = GObject.registerClass({
         this._usageReloadButton.connect('clicked', () => this._refreshUsage());
         this._usageTitle.add_child(this._usageReloadButton);
         side.add_child(this._usageTitle);
-        this._usageBox = new St.BoxLayout({style_class: 'notch-usage', vertical: true});
+        this._usageBox = new St.BoxLayout({style_class: 'notch-usage', ...VERTICAL});
         side.add_child(this._usageBox);
         this._systemSeparator = new St.Widget({style_class: 'notch-separator', x_expand: true});
         side.add_child(this._systemSeparator);
@@ -764,13 +770,13 @@ const NotchIsland = GObject.registerClass({
         this._batteryBar.row.visible = false;
         this._networkLabel = new St.Label({style_class: 'notch-network'});
         side.add_child(this._networkLabel);
-        this._devicesBox = new St.BoxLayout({style_class: 'notch-devices', vertical: true, visible: false});
+        this._devicesBox = new St.BoxLayout({style_class: 'notch-devices', ...VERTICAL, visible: false});
         side.add_child(this._devicesBox);
         this._transfersSeparator = new St.Widget({style_class: 'notch-separator', x_expand: true, visible: false});
         side.add_child(this._transfersSeparator);
         this._transfersTitle = new St.Label({style_class: 'notch-section-title', text: 'TRANSFERS', visible: false});
         side.add_child(this._transfersTitle);
-        this._transfersBox = new St.BoxLayout({style_class: 'notch-devices', vertical: true, visible: false});
+        this._transfersBox = new St.BoxLayout({style_class: 'notch-devices', ...VERTICAL, visible: false});
         side.add_child(this._transfersBox);
         body.add_child(this._calendar);
         body.add_child(side);
@@ -790,8 +796,8 @@ const NotchIsland = GObject.registerClass({
         });
         this._clearButton.connect('clicked', () => this.emit('clear-notifications'));
         notificationsHeader.add_child(this._clearButton);
-        this._notificationsBox = new St.BoxLayout({style_class: 'notch-notifications', vertical: true});
-        this._overviewBox = new St.BoxLayout({style_class: 'notch-overview', vertical: true});
+        this._notificationsBox = new St.BoxLayout({style_class: 'notch-notifications', ...VERTICAL});
+        this._overviewBox = new St.BoxLayout({style_class: 'notch-overview', ...VERTICAL});
         this._overviewBox.add_child(body);
         this._overviewBox.add_child(notificationsHeader);
         this._overviewBox.add_child(this._notificationsBox);
@@ -1013,7 +1019,7 @@ const NotchIsland = GObject.registerClass({
         // Each limit is a bar row with its reset time on a small line of its own under the percentage.
         for (const limit of limits) {
             const label = usageLabelOf(limit);
-            const limitBox = new St.BoxLayout({style_class: 'notch-usage-limit', vertical: true});
+            const limitBox = new St.BoxLayout({style_class: 'notch-usage-limit', ...VERTICAL});
             this._usageBox.add_child(limitBox);
             this._setBar(this._buildBarRow(limitBox, label), currentPercentOf(limit));
             const resetText = this._resetTextOf(limit);
@@ -1319,7 +1325,7 @@ export default class NotchIslandExtension extends Extension {
         this._settings = new NotchSettings();
         this._accentStyle = new AccentStyle(this._settings, `${this.path}/stylesheet.css`);
         this._notch = new NotchIsland(this._settings);
-        Main.layoutManager.addChrome(this._notch, {affectsInputRegion: true, trackFullscreen: true});
+        Main.layoutManager.addChrome(this._notch, {trackFullscreen: true});
         this._notch.placeNow();
 
         this._dateMenu = Main.panel.statusArea.dateMenu;
@@ -1391,14 +1397,33 @@ export default class NotchIslandExtension extends Extension {
     // hidden by a fullscreen app, already open, or the pop-up is meant for another screen.
     _routeLevelPopups() {
         const extension = this;
-        this._injectionManager.overrideMethod(Main.osdWindowManager, 'show', originalShow => function (monitorIndex, icon, label, level, maxLevel) {
+        const takeLevel = (icon, label, level, maxLevel) => {
             const notch = extension._notch;
-            const isForNotchScreen = monitorIndex === -1 || monitorIndex === Main.layoutManager.primaryIndex;
-            if (extension._settings.get('osd') && isForNotchScreen && typeof level === 'number' && level >= 0 && notch.visible && !notch.isOpen) {
-                notch.showLevel({gicon: icon, label, level, maxLevel});
+            if (!extension._settings.get('osd') || typeof level !== 'number' || level < 0 || !notch.visible || notch.isOpen)
+                return false;
+            notch.showLevel({gicon: icon, label, level, maxLevel});
+            return true;
+        };
+        if (SHELL_MAJOR < 49) {
+            this._injectionManager.overrideMethod(Main.osdWindowManager, 'show', originalShow => function (monitorIndex, icon, label, level, maxLevel) {
+                const isForNotchScreen = monitorIndex === -1 || monitorIndex === Main.layoutManager.primaryIndex;
+                if (isForNotchScreen && takeLevel(icon, label, level, maxLevel))
+                    return;
+                originalShow.call(this, monitorIndex, icon, label, level, maxLevel);
+            });
+            return;
+        }
+        // From 49 the pop-up takes its levels per screen, and showAll no longer goes through show.
+        this._injectionManager.overrideMethod(Main.osdWindowManager, 'show', originalShow => function (icon, label, levels) {
+            const primary = levels?.[Main.layoutManager.primaryIndex];
+            if (primary && takeLevel(icon, label, primary.level, primary.maxLevel ?? -1))
                 return;
-            }
-            originalShow.call(this, monitorIndex, icon, label, level, maxLevel);
+            originalShow.call(this, icon, label, levels);
+        });
+        this._injectionManager.overrideMethod(Main.osdWindowManager, 'showAll', originalShowAll => function (icon, label, level, maxLevel) {
+            if (takeLevel(icon, label, level, maxLevel))
+                return;
+            originalShowAll.call(this, icon, label, level, maxLevel);
         });
     }
 

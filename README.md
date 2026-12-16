@@ -1,7 +1,7 @@
 # Notch Island for Linux: Dynamic Island and MacBook notch for your PC
 
 [![Latest release](https://img.shields.io/github/v/release/RavanaYogan/notch-island)](https://github.com/RavanaYogan/notch-island/releases/latest)
-[![GNOME Shell 46](https://img.shields.io/badge/GNOME%20Shell-46-4a86cf)](https://www.gnome.org/)
+[![GNOME Shell 46 to 51](https://img.shields.io/badge/GNOME%20Shell-46%20to%2051-4a86cf)](https://www.gnome.org/)
 [![Wayland and X11](https://img.shields.io/badge/Wayland%20%26%20X11-supported-2ea44f)](#faq)
 [![Written in GJS](https://img.shields.io/badge/written%20in-GJS%20%28JavaScript%29-f7df1e)](https://gjs.guide/)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](#contributing)
@@ -14,7 +14,7 @@ black pill with the time, shows **live activities** (charging, volume, brightnes
 downloads, a running timer) right in the pill, and grows into a full panel when you hover over it: a
 calendar, a CPU, RAM, battery and network monitor, notifications, a media player with lyrics, shuffle and repeat,
 a timer with stopwatch and Pomodoro, a drag-and-drop file shelf, searchable clipboard history and a
-control centre. It runs on Ubuntu 24.04, Fedora 40 and any Linux distribution with GNOME Shell 46, on
+control centre. It runs on Ubuntu 24.04 and newer, Fedora 40 and newer and any Linux distribution with GNOME Shell 46 to 51, on
 Wayland and X11, with no extra packages to install.
 
 Website: **[ravanayogan.github.io/notch-island](https://ravanayogan.github.io/notch-island/)**
@@ -126,7 +126,7 @@ The closed pill while music plays, with the cover on the left and the equaliser 
 
 ## Requirements
 
-Any Linux distribution running **GNOME Shell 46** (for example Ubuntu 24.04 or Fedora 40), on X11
+Any Linux distribution running **GNOME Shell 46, 47, 48, 49, 50 or 51** (for example Ubuntu 24.04 or newer, Fedora 40 or newer), on X11
 or Wayland.
 
 ## Install
@@ -256,7 +256,7 @@ Build a release zip the same way the releases are made:
 
 ```sh
 gnome-extensions pack --force \
-    --extra-source=clipboard.js --extra-source=controlCentre.js --extra-source=customise.js \
+    --extra-source=clipboard.js --extra-source=compat.js --extra-source=controlCentre.js --extra-source=customise.js \
     --extra-source=devices.js --extra-source=drawing.js --extra-source=mediaPlayer.js \
     --extra-source=mediaVisuals.js --extra-source=notificationCentre.js \
     --extra-source=notifications.js --extra-source=settings.js --extra-source=shelf.js \
@@ -267,7 +267,7 @@ gnome-extensions pack --force \
 ### Contributing
 
 Issues and pull requests are welcome. Branch off `develop` and open your pull request into
-`develop`; `main` only receives releases. Please test on GNOME Shell 46, keep the code style of the
+`develop`; `main` only receives releases. Please test on GNOME Shell 46 and a newer version, keep the code style of the
 file you touch, and describe how you checked your change. Good first areas:
 
 - Support for GNOME Shell 47, 48 and newer.
@@ -281,8 +281,7 @@ file you touch, and describe how you checked your change. Good first areas:
 Yes. It works on both Wayland and X11.
 
 **Which Linux distributions are supported?**
-Any distribution running GNOME Shell 46, such as Ubuntu 24.04 LTS and Fedora 40. Other GNOME Shell
-versions are not supported yet.
+Any distribution running GNOME Shell 46 to 51, such as Ubuntu 24.04 LTS and newer, and Fedora 40 to 45.
 
 **How can I contribute or build it myself?**
 See [For developers](#for-developers): the extension is plain GJS with no build step, and pull

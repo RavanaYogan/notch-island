@@ -8,6 +8,7 @@ import St from 'gi://St';
 
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
+import {VERTICAL, defaultSeat} from './compat.js';
 import {croppedPixbufOf, paintSurface, surfaceFromPixbuf, traceRoundedRectangle} from './drawing.js';
 
 Gio._promisify(GdkPixbuf.Pixbuf, 'new_from_stream_at_scale_async', 'new_from_stream_finish');
@@ -70,7 +71,7 @@ class ClipboardHistory extends PanelMenu.Button {
         this._imageDirectory = GLib.build_filenamev([GLib.get_user_runtime_dir(), 'notch-island-clipboard']);
         GLib.mkdir_with_parents(this._imageDirectory, 0o700);
 
-        const content = new St.BoxLayout({style_class: 'notch-clip', vertical: true});
+        const content = new St.BoxLayout({style_class: 'notch-clip', ...VERTICAL});
         this._searchEntry = new St.Entry({
             style_class: 'notch-clip-search',
             hint_text: 'Search copied items',
@@ -81,7 +82,7 @@ class ClipboardHistory extends PanelMenu.Button {
         this._searchEntry.clutter_text.connect('text-changed', () => this._render());
         content.add_child(this._searchEntry);
         content.add_child(this._buildTabs());
-        this._listBox = new St.BoxLayout({style_class: 'notch-clip-list', vertical: true});
+        this._listBox = new St.BoxLayout({style_class: 'notch-clip-list', ...VERTICAL});
         content.add_child(new St.ScrollView({
             style_class: 'notch-clip-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
@@ -327,7 +328,7 @@ class ClipboardHistory extends PanelMenu.Button {
     }
 
     _pressPasteKeys() {
-        this._virtualKeyboard ??= Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        this._virtualKeyboard ??= defaultSeat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         const isTerminal = TERMINAL_PATTERN.test(global.display.focus_window?.get_wm_class() ?? '');
         const keys = isTerminal ? [Clutter.KEY_Control_L, Clutter.KEY_Shift_L, Clutter.KEY_v] : [Clutter.KEY_Control_L, Clutter.KEY_v];
         const time = GLib.get_monotonic_time();

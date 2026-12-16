@@ -256,7 +256,7 @@ Build a release zip the same way the releases are made:
 
 ```sh
 gnome-extensions pack --force \
-    --extra-source=clipboard.js --extra-source=compat.js --extra-source=controlCentre.js --extra-source=customise.js \
+    --extra-source=clipboard.js --extra-source=compat.js --extra-source=progressLooks.js --extra-source=controlCentre.js --extra-source=customise.js \
     --extra-source=devices.js --extra-source=drawing.js --extra-source=mediaPlayer.js \
     --extra-source=mediaVisuals.js --extra-source=notificationCentre.js \
     --extra-source=notifications.js --extra-source=settings.js --extra-source=shelf.js \

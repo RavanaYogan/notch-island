@@ -1041,6 +1041,29 @@
     padding: 0 18px;
 }
 
+.notch-device {
+    spacing: 16px;
+    padding: 4px 20px 8px 22px;
+}
+
+.notch-device-status {
+    color: #8e8e93;
+    font-size: 9.5pt;
+}
+
+.notch-device-name {
+    color: #ffffff;
+    font-size: 12pt;
+    font-weight: 600;
+    max-width: 240px;
+}
+
+.notch-device-value {
+    font-size: 10.5pt;
+    font-weight: 600;
+    font-feature-settings: "tnum";
+}
+
 .notch-activity-icon {
     icon-size: 16px;
 }

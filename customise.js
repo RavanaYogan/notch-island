@@ -4,6 +4,7 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
+import {VERTICAL} from './compat.js';
 import {ParticleField, PillEqualizer} from './mediaVisuals.js';
 import {ACCENT_COLORS} from './settings.js';
 
@@ -57,7 +58,7 @@ function switchOf() {
 }
 
 function sectionOf(title) {
-    const section = new St.BoxLayout({style_class: 'notch-cc-section', vertical: true, x_expand: true});
+    const section = new St.BoxLayout({style_class: 'notch-cc-section', ...VERTICAL, x_expand: true});
     const titleRow = new St.BoxLayout({style_class: 'notch-custom-section-header'});
     titleRow.add_child(new St.Label({style_class: 'notch-cc-section-title', text: title, x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
     section.add_child(titleRow);
@@ -100,7 +101,7 @@ function equalizerGlyphOf(style) {
                 y_align: Clutter.ActorAlign.END,
             }));
         } else if (style === 'pixels') {
-            const column = new St.BoxLayout({vertical: true, style_class: 'notch-custom-glyph-pixels', y_align: Clutter.ActorAlign.END});
+            const column = new St.BoxLayout({...VERTICAL, style_class: 'notch-custom-glyph-pixels', y_align: Clutter.ActorAlign.END});
             const litRows = Math.round(level * GLYPH_PIXEL_ROWS);
             for (let row = GLYPH_PIXEL_ROWS - 1; row >= 0; row--) {
                 column.add_child(new St.Widget({
@@ -131,7 +132,7 @@ export const CustomiseView = GObject.registerClass({
     Signals: {'layout-changed': {}},
 }, class CustomiseView extends St.BoxLayout {
     _init(settings) {
-        super._init({style_class: 'notch-custom', vertical: true, x_expand: true});
+        super._init({style_class: 'notch-custom', ...VERTICAL, x_expand: true});
         this._settings = settings;
         this._syncers = [];
         this._resetArmTimeoutId = 0;
@@ -300,7 +301,7 @@ export const CustomiseView = GObject.registerClass({
     }
 
     _switchRowOf(title, hint, isOn, setOn) {
-        const texts = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         texts.add_child(new St.Label({style_class: 'notch-cc-tile-title', text: title}));
         texts.add_child(new St.Label({style_class: 'notch-cc-tile-subtitle', text: hint}));
         const content = new St.BoxLayout({style_class: 'notch-custom-switch-content', x_expand: true});

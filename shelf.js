@@ -5,6 +5,8 @@ import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
+import {VERTICAL} from './compat.js';
+
 const URI_LIST_TYPE = 'text/uri-list';
 const FALLBACK_FILE_ICON = 'text-x-generic-symbolic';
 
@@ -63,7 +65,7 @@ export const FileShelf = GObject.registerClass({
     Signals: {'layout-changed': {}, 'items-changed': {}, 'copied': {param_types: [GObject.TYPE_INT]}},
 }, class FileShelf extends St.BoxLayout {
     _init() {
-        super._init({style_class: 'notch-shelf', vertical: true, x_expand: true});
+        super._init({style_class: 'notch-shelf', ...VERTICAL, x_expand: true});
         this._items = [];
         this._clipboard = St.Clipboard.get_default();
 
@@ -78,7 +80,7 @@ export const FileShelf = GObject.registerClass({
         header.add_child(this._clearButton);
         this.add_child(header);
 
-        this._listBox = new St.BoxLayout({style_class: 'notch-shelf-list', vertical: true});
+        this._listBox = new St.BoxLayout({style_class: 'notch-shelf-list', ...VERTICAL});
         this._scroll = new St.ScrollView({
             style_class: 'notch-shelf-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
@@ -88,7 +90,7 @@ export const FileShelf = GObject.registerClass({
         });
         this.add_child(this._scroll);
 
-        const dropContent = new St.BoxLayout({vertical: true, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+        const dropContent = new St.BoxLayout({...VERTICAL, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
         dropContent.add_child(new St.Icon({style_class: 'notch-shelf-drop-icon', icon_name: 'folder-download-symbolic', x_align: Clutter.ActorAlign.CENTER}));
         this._dropLabel = new St.Label({style_class: 'notch-shelf-drop-label', x_align: Clutter.ActorAlign.CENTER});
         dropContent.add_child(this._dropLabel);
@@ -153,7 +155,7 @@ export const FileShelf = GObject.registerClass({
     _rowOf(item) {
         const content = new St.BoxLayout({style_class: 'notch-clip-preview', x_expand: true});
         content.add_child(new St.Icon({gicon: item.gicon ?? Gio.ThemedIcon.new(FALLBACK_FILE_ICON), icon_size: 20, y_align: Clutter.ActorAlign.CENTER}));
-        const texts = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         texts.add_child(new St.Label({style_class: 'notch-clip-text', text: item.name}));
         texts.add_child(new St.Label({style_class: 'notch-shelf-detail', text: item.detail}));
         content.add_child(texts);

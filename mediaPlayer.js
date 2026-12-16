@@ -11,6 +11,7 @@ import St from 'gi://St';
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
+import {VERTICAL} from './compat.js';
 import {clampLevel, volumeIconOf} from './controlCentre.js';
 import {croppedPixbufOf, paintSurface, surfaceFromPixbuf, traceRoundedRectangle} from './drawing.js';
 import {LyricsSource, ParticleField, PillEqualizer} from './mediaVisuals.js';
@@ -393,7 +394,7 @@ export const MediaView = GObject.registerClass({
     Signals: {'layout-changed': {}, 'look-changed': {}, 'lyrics-toggled': {param_types: [GObject.TYPE_BOOLEAN]}},
 }, class MediaView extends St.BoxLayout {
     _init() {
-        super._init({style_class: 'notch-media', vertical: true, x_expand: true, reactive: true});
+        super._init({style_class: 'notch-media', ...VERTICAL, x_expand: true, reactive: true});
         this._player = null;
         this._chosenPlayer = null;
         this._chosenAt = 0;
@@ -538,7 +539,7 @@ export const MediaView = GObject.registerClass({
         });
         coverButton.connect('clicked', () => this._player?.raise());
 
-        const texts = new St.BoxLayout({style_class: 'notch-media-texts', vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        const texts = new St.BoxLayout({style_class: 'notch-media-texts', ...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         this._titleLabel = new St.Label({style_class: 'notch-media-title'});
         this._artistLabel = new St.Label({style_class: 'notch-media-artist'});
         texts.add_child(this._titleLabel);

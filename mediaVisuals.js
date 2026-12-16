@@ -6,6 +6,7 @@ import Graphene from 'gi://Graphene';
 import Soup from 'gi://Soup?version=3.0';
 import St from 'gi://St';
 
+import {VERTICAL} from './compat.js';
 import {EQUALIZER_SIZES, MOTION_SPEEDS, PARTICLE_AMOUNTS} from './settings.js';
 
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
@@ -344,7 +345,7 @@ class PillEqualizer extends St.BoxLayout {
 
     // Pixels are listed bottom first, so a level of n lights the n lowest.
     _pixelsOf({pixel}) {
-        const column = new St.BoxLayout({vertical: true, style: `spacing: ${EQUALIZER_PIXEL_GAP}px;`, y_align: Clutter.ActorAlign.END});
+        const column = new St.BoxLayout({...VERTICAL, style: `spacing: ${EQUALIZER_PIXEL_GAP}px;`, y_align: Clutter.ActorAlign.END});
         const pixels = [];
         for (let row = 0; row < EQUALIZER_PIXEL_ROWS; row++) {
             const square = this._markOf('notch-equalizer-pixel', pixel, pixel);

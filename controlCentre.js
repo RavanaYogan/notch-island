@@ -11,12 +11,13 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {PopupAnimation} from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 import {loadInterfaceXML} from 'resource:///org/gnome/shell/misc/fileUtils.js';
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
+
+import {SHELL_MAJOR, VERTICAL, closeMenuAtOnce} from './compat.js';
 
 Gio._promisify(NM.Client, 'new_async');
 
@@ -24,8 +25,9 @@ const BRIGHTNESS_BUS_NAME = 'org.gnome.SettingsDaemon.Power';
 const BRIGHTNESS_OBJECT_PATH = '/org/gnome/SettingsDaemon/Power';
 const RFKILL_BUS_NAME = 'org.gnome.SettingsDaemon.Rfkill';
 const RFKILL_OBJECT_PATH = '/org/gnome/SettingsDaemon/Rfkill';
-const POWER_PROFILES_BUS_NAME = 'net.hadess.PowerProfiles';
-const POWER_PROFILES_OBJECT_PATH = '/net/hadess/PowerProfiles';
+// power-profiles-daemon's newer name, which GNOME Shell uses (and ships the interface of) from 48.
+const POWER_PROFILES_BUS_NAME = SHELL_MAJOR >= 48 ? 'org.freedesktop.UPower.PowerProfiles' : 'net.hadess.PowerProfiles';
+const POWER_PROFILES_OBJECT_PATH = SHELL_MAJOR >= 48 ? '/org/freedesktop/UPower/PowerProfiles' : '/net/hadess/PowerProfiles';
 const POWER_PROFILES = [
     {profile: 'power-saver', title: 'Power Saver', iconName: 'power-profile-power-saver-symbolic'},
     {profile: 'balanced', title: 'Balanced', iconName: 'power-profile-balanced-symbolic'},
@@ -72,7 +74,7 @@ function tileOf(iconName, titleText) {
     const icon = new St.Icon({style_class: 'notch-cc-tile-icon', icon_name: iconName, y_align: Clutter.ActorAlign.CENTER});
     const title = new St.Label({style_class: 'notch-cc-tile-title', text: titleText});
     const subtitle = new St.Label({style_class: 'notch-cc-tile-subtitle'});
-    const texts = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+    const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
     texts.add_child(title);
     texts.add_child(subtitle);
     const content = new St.BoxLayout({style_class: 'notch-cc-tile-content', x_expand: true, x_align: Clutter.ActorAlign.START});
@@ -106,7 +108,7 @@ class ControlCentre extends PanelMenu.Button {
         this._actionBindings = [];
         this._lockdownSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.lockdown'});
 
-        const content = new St.BoxLayout({style_class: 'notch-cc', vertical: true});
+        const content = new St.BoxLayout({style_class: 'notch-cc', ...VERTICAL});
         const quickControls = new St.BoxLayout({style_class: 'notch-cc-row'});
         quickControls.layout_manager.homogeneous = true;
         quickControls.add_child(this._buildNetwork());
@@ -145,7 +147,7 @@ class ControlCentre extends PanelMenu.Button {
     }
 
     _buildNetwork() {
-        const column = new St.BoxLayout({style_class: 'notch-cc-column', vertical: true, x_expand: true});
+        const column = new St.BoxLayout({style_class: 'notch-cc-column', ...VERTICAL, x_expand: true});
         // One tile for the connection in use: Wi-Fi with its network name, or Ethernet while a cable carries it.
         this._networkTile = tileOf('network-wireless-signal-none-symbolic', 'Wi-Fi');
         this._isOnEthernet = false;
@@ -164,7 +166,7 @@ class ControlCentre extends PanelMenu.Button {
     }
 
     _buildToggles() {
-        const column = new St.BoxLayout({style_class: 'notch-cc-column', vertical: true, x_expand: true});
+        const column = new St.BoxLayout({style_class: 'notch-cc-column', ...VERTICAL, x_expand: true});
 
         this._interfaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this._darkModeToggle = toggleOf('weather-clear-night-symbolic', 'Dark Mode');
@@ -191,13 +193,13 @@ class ControlCentre extends PanelMenu.Button {
     }
 
     _buildPowerModes() {
-        this._powerModesSection = new St.BoxLayout({style_class: 'notch-cc-section', vertical: true, visible: false});
+        this._powerModesSection = new St.BoxLayout({style_class: 'notch-cc-section', ...VERTICAL, visible: false});
         this._powerModesSection.add_child(new St.Label({style_class: 'notch-cc-section-title', text: 'Power Mode'}));
         const row = new St.BoxLayout({style_class: 'notch-cc-modes'});
         row.layout_manager.homogeneous = true;
         this._powerModeButtons = new Map();
         for (const {profile, title, iconName} of POWER_PROFILES) {
-            const content = new St.BoxLayout({style_class: 'notch-cc-mode-content', vertical: true, x_expand: true});
+            const content = new St.BoxLayout({style_class: 'notch-cc-mode-content', ...VERTICAL, x_expand: true});
             content.add_child(new St.Icon({icon_name: iconName, icon_size: 16, x_align: Clutter.ActorAlign.CENTER}));
             content.add_child(new St.Label({style_class: 'notch-cc-mode-label', text: title, x_align: Clutter.ActorAlign.CENTER}));
             const button = new St.Button({style_class: 'notch-cc-mode', accessible_name: title, can_focus: true, x_expand: true, child: content});
@@ -245,7 +247,7 @@ class ControlCentre extends PanelMenu.Button {
     }
 
     _buildSliderRow(title, leadingActor, slider, onStep) {
-        const section = new St.BoxLayout({style_class: 'notch-cc-section', vertical: true});
+        const section = new St.BoxLayout({style_class: 'notch-cc-section', ...VERTICAL});
         section.add_child(new St.Label({style_class: 'notch-cc-section-title', text: title}));
         const row = new St.BoxLayout({style_class: 'notch-cc-slider-row'});
         const decreaseButton = roundButtonOf('list-remove-symbolic', `Decrease ${title.toLowerCase()}`);
@@ -301,7 +303,7 @@ class ControlCentre extends PanelMenu.Button {
     _buildPowerMenu() {
         this._powerMenu = new St.BoxLayout({
             style_class: 'notch-cc-power-menu',
-            vertical: true,
+            ...VERTICAL,
             visible: false,
             x_expand: true,
             y_expand: true,
@@ -355,7 +357,7 @@ class ControlCentre extends PanelMenu.Button {
                 console.warn(`Notch Island: opening the screenshot tool failed: ${screenshotError.message}`));
             return GLib.SOURCE_REMOVE;
         });
-        this.menu.close(PopupAnimation.NONE);
+        closeMenuAtOnce(this.menu);
     }
 
     _runAction(activate) {
@@ -517,7 +519,7 @@ class ControlCentre extends PanelMenu.Button {
     }
 
     _connectPowerProfiles() {
-        const PowerProfilesProxy = Gio.DBusProxy.makeProxyWrapper(loadInterfaceXML('net.hadess.PowerProfiles'));
+        const PowerProfilesProxy = Gio.DBusProxy.makeProxyWrapper(loadInterfaceXML(POWER_PROFILES_BUS_NAME));
         new PowerProfilesProxy(Gio.DBus.system, POWER_PROFILES_BUS_NAME, POWER_PROFILES_OBJECT_PATH, (proxy, proxyError) => {
             if (proxyError) {
                 if (!this._cancellable.is_cancelled())
@@ -550,6 +552,12 @@ class ControlCentre extends PanelMenu.Button {
     }
 
     _connectBrightness() {
+        // From 49 GNOME Shell drives the backlight itself and the settings daemon's interface is gone.
+        if (Main.brightnessManager) {
+            Main.brightnessManager.connectObject('changed', () => this._watchBrightnessScale(), this);
+            this._watchBrightnessScale();
+            return;
+        }
         const BrightnessProxy = Gio.DBusProxy.makeProxyWrapper(loadInterfaceXML('org.gnome.SettingsDaemon.Power.Screen'));
         this._brightnessProxy = new BrightnessProxy(Gio.DBus.session, BRIGHTNESS_BUS_NAME, BRIGHTNESS_OBJECT_PATH,
             (proxy, proxyError) => {
@@ -563,7 +571,20 @@ class ControlCentre extends PanelMenu.Button {
             }, this._cancellable);
     }
 
+    _watchBrightnessScale() {
+        this._brightnessScale?.disconnectObject(this);
+        this._brightnessScale = Main.brightnessManager.globalScale ?? null;
+        this._brightnessScale?.connectObject('notify::value', () => this._syncBrightness(), this);
+        this._syncBrightness();
+    }
+
     _syncBrightness() {
+        if (Main.brightnessManager) {
+            this._brightnessRow.visible = this._brightnessScale !== null;
+            if (this._brightnessScale)
+                this._setSliderQuietly(this._brightnessSlider, this._brightnessSliderId, this._brightnessScale.value);
+            return;
+        }
         const brightness = this._brightnessProxy.Brightness;
         const hasBacklight = Number.isInteger(brightness) && brightness >= 0;
         this._brightnessRow.visible = hasBacklight;
@@ -572,7 +593,11 @@ class ControlCentre extends PanelMenu.Button {
     }
 
     _setBrightness(level) {
-        if (this._brightnessRow.visible)
+        if (!this._brightnessRow.visible)
+            return;
+        if (this._brightnessScale)
+            this._brightnessScale.value = clampLevel(level);
+        else
             this._brightnessProxy.Brightness = Math.round(clampLevel(level) * 100);
     }
 
@@ -620,6 +645,9 @@ class ControlCentre extends PanelMenu.Button {
         this._client = null;
         this._brightnessProxy?.disconnectObject(this);
         this._brightnessProxy = null;
+        Main.brightnessManager?.disconnectObject(this);
+        this._brightnessScale?.disconnectObject(this);
+        this._brightnessScale = null;
         this._bluetoothClient.disconnectObject(this);
         this._bluetoothClient = null;
         this._rfkillProxy?.disconnectObject(this);

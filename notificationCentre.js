@@ -5,6 +5,8 @@ import St from 'gi://St';
 
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
+import {VERTICAL} from './compat.js';
+
 // The notch's bell: a dropdown listing every notification, newest first, built from the notch's own rows.
 export const NotificationCentre = GObject.registerClass({
     Signals: {'clear-notifications': {}},
@@ -21,7 +23,7 @@ export const NotificationCentre = GObject.registerClass({
         this.menu.actor.add_style_class_name('notch-cc-menu');
         this.menu.setSourceAlignment(1.0);
 
-        const content = new St.BoxLayout({style_class: 'notch-bell', vertical: true});
+        const content = new St.BoxLayout({style_class: 'notch-bell', ...VERTICAL});
         const header = new St.BoxLayout({style_class: 'notch-bell-header'});
         header.add_child(new St.Label({
             style_class: 'notch-section-title',
@@ -37,7 +39,7 @@ export const NotificationCentre = GObject.registerClass({
         this._clearButton.connect('clicked', () => this.emit('clear-notifications'));
         header.add_child(this._clearButton);
         content.add_child(header);
-        this._listBox = new St.BoxLayout({style_class: 'notch-notifications', vertical: true});
+        this._listBox = new St.BoxLayout({style_class: 'notch-notifications', ...VERTICAL});
         content.add_child(new St.ScrollView({
             style_class: 'notch-bell-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,

@@ -5,6 +5,8 @@ import St from 'gi://St';
 
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
+import {VERTICAL} from './compat.js';
+
 const MODES = [['timer', 'Timer'], ['stopwatch', 'Stopwatch'], ['pomodoro', 'Pomodoro']];
 const TIMER_PRESET_MINUTES = [1, 5, 10, 15, 30, 60];
 const DEFAULT_TIMER_MINUTES = 5;
@@ -208,7 +210,7 @@ export const TimerView = GObject.registerClass({
     Signals: {'layout-changed': {}},
 }, class TimerView extends St.BoxLayout {
     _init(clock) {
-        super._init({style_class: 'notch-timer', vertical: true, x_expand: true});
+        super._init({style_class: 'notch-timer', ...VERTICAL, x_expand: true});
         this._clock = clock;
 
         const tabs = new St.BoxLayout({style_class: 'notch-custom-tabs'});

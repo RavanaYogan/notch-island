@@ -1093,21 +1093,21 @@ const NotchIsland = GObject.registerClass({
             : updatedAt ? `updated ${GLib.DateTime.new_from_unix_local(updatedAt).format(timeFormat)}` : '';
     }
 
+    // When the limit renews, without the word reset: the session shows only its time, the weekly limit only its date.
     _resetTextOf(limit) {
         if (limit.idle)
             return 'starts with your next message';
+        const isWeekly = limit.kind === 'seven_day';
         // The CLI's own reset text ends in a time zone, such as "(Asia/Calcutta)", that only takes room.
-        if (limit.reset_text)
-            return `resets ${limit.reset_text.replace(/\s*\([^)]*\)\s*$/, '')}`;
+        if (limit.reset_text) {
+            const text = limit.reset_text.replace(/\s*\([^)]*\)\s*$/, '').replace(/^resets\s+/i, '');
+            return isWeekly ? text.replace(/\s*(?:,|\bat\b)\s*\d{1,2}(?::\d{2})?\s*[ap]m?$/i, '') : text;
+        }
         const resetTime = resetTimeOf(limit);
-        if (!resetTime)
+        if (!resetTime || resetTime.compare(GLib.DateTime.new_now_local()) <= 0)
             return '';
-        const now = GLib.DateTime.new_now_local();
-        if (resetTime.compare(now) <= 0)
-            return 'reset';
         const timeFormat = this._interfaceSettings.get_string('clock-format') === '24h' ? '%H:%M' : '%-l:%M %p';
-        const isToday = resetTime.get_year() === now.get_year() && resetTime.get_day_of_year() === now.get_day_of_year();
-        return `resets ${resetTime.format(isToday ? timeFormat : `%a ${timeFormat}`)}`;
+        return resetTime.format(isWeekly ? '%-d %b' : timeFormat);
     }
 
     _updateStats() {

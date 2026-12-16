@@ -1586,3 +1586,64 @@
 .notch-gauge-name {
     min-width: 0;
 }
+
+.notch-unread-icon {
+    icon-size: 14px;
+}
+
+.notch-pref-alert-pill {
+    width: 46px;
+    height: 14px;
+    border-radius: 99px;
+    background-color: #000000;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.notch-pref-badge-pill {
+    spacing: 5px;
+    padding: 0 8px;
+    margin: 0;
+}
+
+.notch-pref-badge {
+    font-size: 6.5pt;
+    padding: 0 4px;
+    min-width: 6px;
+}
+
+.notch-pref-version {
+    padding: 10px 12px;
+    spacing: 10px;
+}
+
+.notch-pref-button {
+    padding: 5px 14px;
+    border-radius: 99px;
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    font-weight: bold;
+    font-size: 9pt;
+}
+
+.notch-pref-button:hover {
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
+.notch-pref-button:insensitive {
+    color: #8e8e93;
+}
+
+.notch-pref-button:available {
+    background-color: #0a84ff;
+    color: #ffffff;
+}
+
+.notch-island.notch-light .notch-custom .notch-pref-button {
+    background-color: rgba(0, 0, 0, 0.08);
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-custom .notch-pref-button:available {
+    background-color: #0a84ff;
+    color: #ffffff;
+}

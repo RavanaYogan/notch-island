@@ -60,26 +60,17 @@ function deviceInfoOf(device) {
     };
 }
 
-// Connected Bluetooth devices with their battery levels; a device that connects is also announced.
+// Announces a Bluetooth device when it connects.
 export class BluetoothWatch {
-    constructor({onChanged, onConnected}) {
-        this._onChanged = onChanged;
+    constructor({onConnected}) {
         this._onConnected = onConnected;
         this._trackedDevices = new Set();
         this._client = new GnomeBluetooth.Client();
         this._client.connectObject(
-            'device-added', (_client, device) => {
-                this._track(device);
-                this._onChanged();
-            },
+            'device-added', (_client, device) => this._track(device),
             'device-removed', () => this._syncTracked(),
-            'notify::default-adapter-powered', () => this._onChanged(),
             this);
         this._syncTracked();
-    }
-
-    get connectedDevices() {
-        return this._devices().filter(device => device.connected).map(deviceInfoOf);
     }
 
     _devices() {
@@ -100,7 +91,6 @@ export class BluetoothWatch {
         }
         for (const device of devices)
             this._track(device);
-        this._onChanged();
     }
 
     _track(device) {
@@ -111,10 +101,7 @@ export class BluetoothWatch {
             'notify::connected', () => {
                 if (device.connected)
                     this._onConnected(deviceInfoOf(device));
-                this._onChanged();
             },
-            'notify::battery-percentage', () => this._onChanged(),
-            'notify::alias', () => this._onChanged(),
             this);
     }
 

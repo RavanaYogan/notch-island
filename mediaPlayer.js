@@ -1,4 +1,3 @@
-import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
@@ -14,6 +13,7 @@ import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 import {VERTICAL} from './compat.js';
 import {clampLevel, volumeIconOf} from './controlCentre.js';
 import {croppedPixbufOf, paintSurface, surfaceFromPixbuf, traceRoundedRectangle} from './drawing.js';
+import {paintProgressLook} from './progressLooks.js';
 import {LyricsSource, ParticleField, PillEqualizer} from './mediaVisuals.js';
 
 Gio._promisify(Gio.DBusProxy.prototype, 'call');
@@ -76,8 +76,8 @@ const BACKDROP_BRIGHTNESS = 0.6;
 const BACKDROP_MAX_LUMINANCE = 0.3;
 const SKIP_MICROSECONDS = 10000000;
 const TINT_WHITE_SHARE = 0.55;
-const LINE_WIDTH = 4;
 const POSITION_POLL_MS = 1000;
+const PROGRESS_FRAME_MS = 40;
 const LYRIC_TICK_MS = 250;
 const LYRIC_LEAD_MICROSECONDS = 200000;
 const LYRIC_SLIDE_MS = 220;
@@ -419,6 +419,10 @@ export const MediaView = GObject.registerClass({
         this._backdropSurface = null;
         this._backdropBrightness = BACKDROP_BRIGHTNESS;
         this._tint = null;
+        this._progressLook = 'wave';
+        this._isBackdropOn = true;
+        this._progressPhase = 0;
+        this._progressTickId = 0;
         // Deep, slightly see-through shades of the cover's left and right colours for the closed pill; null
         // without a cover.
         this.notchGradient = null;
@@ -464,6 +468,31 @@ export const MediaView = GObject.registerClass({
         this._syncParticles();
         this._requestLyrics();
         this._syncLyricTicking();
+    }
+
+    // How the progress bar is drawn and whether the card shows the cover's colours behind it.
+    setLook({progressStyle, backdrop}) {
+        this._progressLook = progressStyle;
+        this._isBackdropOn = backdrop === 'cover';
+        this.backdrop.queue_repaint();
+        this._progress.queue_repaint();
+        this._syncProgressTicking();
+    }
+
+    // The looks move only while the card is on screen and music plays: about 25 frames a second.
+    _syncProgressTicking() {
+        const shouldTick = this._isActive && this._player?.status === 'Playing' && this._progressLook !== 'simple';
+        if (shouldTick && !this._progressTickId) {
+            this._progressTickId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PROGRESS_FRAME_MS, () => {
+                this._progressPhase += PROGRESS_FRAME_MS / 1000;
+                this._progress.queue_repaint();
+                return GLib.SOURCE_CONTINUE;
+            });
+        } else if (!shouldTick && this._progressTickId) {
+            GLib.source_remove(this._progressTickId);
+            this._progressTickId = 0;
+            this._progress.queue_repaint();
+        }
     }
 
     // Feature switches from the notch's settings.
@@ -885,6 +914,7 @@ export const MediaView = GObject.registerClass({
     }
 
     _syncPolling() {
+        this._syncProgressTicking();
         const shouldPoll = this._isActive && this._player?.status === 'Playing';
         if (shouldPoll && !this._pollTimeoutId) {
             this._pollTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POSITION_POLL_MS, () => {
@@ -1040,7 +1070,7 @@ export const MediaView = GObject.registerClass({
     _paintBackdrop(area) {
         const cr = area.get_context();
         const [width, height] = area.get_surface_size();
-        if (this._backdropSurface) {
+        if (this._backdropSurface && this._isBackdropOn) {
             traceRoundedRectangle(cr, width, height, 0, BACKDROP_RADIUS);
             cr.clip();
             paintSurface(cr, this._backdropSurface, width, height);
@@ -1050,29 +1080,20 @@ export const MediaView = GObject.registerClass({
         cr.$dispose();
     }
 
-    // A flat rounded bar: the played part in the cover's tint over a faint track.
+    // The played part in the cover's tint over a faint track, in the look chosen in the settings.
     _paintProgress(area) {
         const cr = area.get_context();
         const [width, height] = area.get_surface_size();
-        const middle = height / 2;
-        const start = LINE_WIDTH / 2;
-        const end = width - LINE_WIDTH / 2;
         const length = this._player?.length ?? 0;
-        const fraction = length > 0 ? clampLevel(this._position / length) : 0;
-        const headX = start + fraction * (end - start);
-        const [red, green, blue] = this._tint ?? [1, 1, 1];
-        cr.setLineCap(Cairo.LineCap.ROUND);
-        cr.setLineWidth(LINE_WIDTH);
-        cr.setSourceRGBA(1, 1, 1, 0.2);
-        cr.moveTo(start, middle);
-        cr.lineTo(end, middle);
-        cr.stroke();
-        if (headX > start) {
-            cr.setSourceRGBA(red, green, blue, 1);
-            cr.moveTo(start, middle);
-            cr.lineTo(headX, middle);
-            cr.stroke();
-        }
+        paintProgressLook(cr, width, height, {
+            look: this._progressLook,
+            fraction: length > 0 ? clampLevel(this._position / length) : 0,
+            tint: this._tint ?? [1, 1, 1],
+            phase: this._progressPhase,
+            isPlaying: this._player?.status === 'Playing',
+            hasPlayer: this._player !== null,
+            seed: this._player?.title ?? '',
+        });
         cr.$dispose();
     }
 

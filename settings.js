@@ -23,10 +23,16 @@ export const EQUALIZER_SIZES = Object.freeze({
     large: {width: 4, height: 17, gap: 3, pixel: 4},
 });
 const PANEL_STYLES = ['system', 'dark', 'light'];
+const SHAPES = ['island', 'notch'];
+const PROGRESS_STYLES = ['wave', 'pixels', 'comet', 'shape', 'simple', 'hearts'];
+const MEDIA_BACKDROPS = ['cover', 'plain'];
 const EQUALIZER_STYLES = ['island', 'bars', 'pixels', 'dots'];
 const SETTING_DEFAULTS = Object.freeze({
     accent: 'blue',
     panelStyle: 'system',
+    shape: 'notch',
+    progressStyle: 'wave',
+    mediaBackdrop: 'cover',
     pillSize: 'medium',
     panelWidth: 'standard',
     lyrics: false,
@@ -44,6 +50,9 @@ const SETTING_DEFAULTS = Object.freeze({
 const ALLOWED_VALUES = Object.freeze({
     accent: Object.keys(ACCENT_COLORS),
     panelStyle: PANEL_STYLES,
+    shape: SHAPES,
+    progressStyle: PROGRESS_STYLES,
+    mediaBackdrop: MEDIA_BACKDROPS,
     pillSize: Object.keys(PILL_WIDTHS),
     panelWidth: Object.keys(PANEL_WIDTHS),
     particleAmount: Object.keys(PARTICLE_AMOUNTS),

@@ -1,3 +1,4 @@
+import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -120,6 +121,46 @@ function percentColorOf(percent) {
 
 function usageLabelOf(limit) {
     return limit.label ?? USAGE_LABELS[limit.kind] ?? limit.kind.replace(/_/g, ' ');
+}
+
+const GAUGE_SIZE = 64;
+const GAUGE_LINE_WIDTH = 6;
+
+// A usage ring: the arc fills clockwise from the top in the level's colour over a faint track, with the percentage in
+// the middle, the limit's name under it and, under that, when it renews.
+function usageGaugeOf(label, percent, resetText) {
+    const [red, green, blue] = [1, 3, 5].map(offset => Number.parseInt(percentColorOf(percent).slice(offset, offset + 2), 16) / 255);
+    const ring = new St.DrawingArea({width: GAUGE_SIZE, height: GAUGE_SIZE});
+    ring.connect('repaint', area => {
+        const cr = area.get_context();
+        const [width, height] = area.get_surface_size();
+        const radius = (Math.min(width, height) - GAUGE_LINE_WIDTH) / 2;
+        cr.setLineWidth(GAUGE_LINE_WIDTH);
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.setSourceRGBA(0.557, 0.557, 0.576, 0.3);
+        cr.arc(width / 2, height / 2, radius, 0, 2 * Math.PI);
+        cr.stroke();
+        if (percent > 0) {
+            cr.setSourceRGBA(red, green, blue, 1);
+            cr.arc(width / 2, height / 2, radius, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(percent, 100) / 100);
+            cr.stroke();
+        }
+        cr.$dispose();
+    });
+    const face = new St.Widget({layout_manager: new Clutter.BinLayout(), x_align: Clutter.ActorAlign.CENTER});
+    face.add_child(ring);
+    face.add_child(new St.Label({
+        style_class: 'notch-gauge-value',
+        text: `${percent}%`,
+        x_align: Clutter.ActorAlign.CENTER,
+        y_align: Clutter.ActorAlign.CENTER,
+    }));
+    const gauge = new St.BoxLayout({style_class: 'notch-gauge', ...VERTICAL, x_expand: true});
+    gauge.add_child(face);
+    gauge.add_child(new St.Label({style_class: 'notch-stat-name notch-gauge-name', text: label, x_align: Clutter.ActorAlign.CENTER}));
+    if (resetText)
+        gauge.add_child(new St.Label({style_class: 'notch-reset', text: resetText, x_align: Clutter.ActorAlign.CENTER}));
+    return gauge;
 }
 
 function resetTimeOf(limit) {
@@ -1025,16 +1066,13 @@ const NotchIsland = GObject.registerClass({
                 text: this._isFetchingUsage ? 'Checking usage...' : 'No usage reading yet',
             }));
         }
-        // Each limit is a bar row with its reset time on a small line of its own under the percentage.
-        for (const limit of limits) {
-            const label = usageLabelOf(limit);
-            const limitBox = new St.BoxLayout({style_class: 'notch-usage-limit', ...VERTICAL});
-            this._usageBox.add_child(limitBox);
-            this._setBar(this._buildBarRow(limitBox, label), currentPercentOf(limit));
-            const resetText = this._resetTextOf(limit);
-            if (resetText)
-                limitBox.add_child(new St.Label({style_class: 'notch-reset', text: resetText, x_align: Clutter.ActorAlign.END}));
-        }
+        // The session and weekly limits are rings side by side, each with its renewal time or date under it.
+        const gauges = new St.BoxLayout({style_class: 'notch-gauges', x_expand: true});
+        gauges.layout_manager.homogeneous = true;
+        for (const limit of limits)
+            gauges.add_child(usageGaugeOf(usageLabelOf(limit), currentPercentOf(limit), this._resetTextOf(limit)));
+        if (limits.length > 0)
+            this._usageBox.add_child(gauges);
         if (this._mode === 'expanded')
             this._resize();
     }

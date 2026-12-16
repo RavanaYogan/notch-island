@@ -22,10 +22,13 @@ const SIZE_CHOICES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large
 const EQUALIZER_SIZE_GLYPHS = {small: [2, 8, 1], medium: [3, 11, 2], large: [4, 14, 2]};
 const PANEL_WIDTH_CHOICES = [['compact', 'Compact'], ['standard', 'Standard'], ['wide', 'Wide']];
 const SPEED_CHOICES = [['calm', 'Calm'], ['normal', 'Normal'], ['lively', 'Lively']];
-const PARTICLE_AMOUNT_CHOICES = [['few', 'Few'], ['normal', 'Normal'], ['many', 'Many']];
+const PARTICLE_SIZE_CHOICES = [['small', 'Fine'], ['medium', 'Medium'], ['large', 'Large']];
+const PARTICLE_COLOR_CHOICES = [['cover', 'Cover'], ['accent', 'Accent'], ['white', 'White']];
+const ALERT_ANIMATION_CHOICES = [['smooth', 'Smooth'], ['slide', 'Slide'], ['pop', 'Pop'], ['bounce', 'Bounce']];
+const CLOSED_BADGE_CHOICES = [['number', 'Number'], ['icon', 'App icon'], ['off', 'Off']];
 const EQUALIZER_STYLE_CHOICES = [['island', 'Island'], ['bars', 'Bars'], ['pixels', 'Pixels'], ['dots', 'Dots']];
 const CLOCK_FORMAT_KEY = 'clock-format';
-const TABS = [['look', 'Look'], ['media', 'Media'], ['motion', 'Motion'], ['general', 'General']];
+const TABS = [['look', 'Look'], ['media', 'Media'], ['motion', 'Motion'], ['notifications', 'Notifications'], ['general', 'General']];
 const SHAPE_CHOICES = [['island', 'Island'], ['notch', 'Notch']];
 const BACKDROP_CHOICES = [['cover', 'Album colours'], ['plain', 'Plain']];
 const PROGRESS_PREVIEW_FRAME_MS = 40;
@@ -38,7 +41,12 @@ const RESET_CONFIRM_SECONDS = 3;
 // Picture sizes inside the choice frames, scaled down from the real notch.
 const PILL_PREVIEW_WIDTHS = {small: 36, medium: 42, large: 52};
 const PANEL_PREVIEW_WIDTHS = {compact: 44, standard: 50, wide: 60};
-const PARTICLE_PREVIEW_COUNTS = {few: 4, normal: 7, many: 12};
+const PARTICLE_PREVIEW_DOT_SIZES = {small: 2, medium: 3, large: 5};
+const PARTICLE_PREVIEW_COUNT = 9;
+const SAMPLE_PARTICLE_COLOR = '#ff7a59';
+const WHITE_PARTICLE_COLOR = '#ffffff';
+const ALERT_PREVIEW_STEPS = {smooth: [], slide: [-5, -10], pop: [0.8, 0.6], bounce: [5, -3]};
+const UPDATE_STATUS_TEXT = {idle: 'Not checked yet', checking: 'Checking...', current: 'You have the latest version', failed: 'Could not reach GitHub'};
 // Fixed spots for the still particle pictures, as fractions of the picture's width and height.
 const PARTICLE_SPOTS = [
     [0.12, 0.3], [0.52, 0.7], [0.82, 0.25], [0.32, 0.55], [0.7, 0.5], [0.22, 0.8], [0.6, 0.2],
@@ -141,12 +149,20 @@ function panelPreviewOf(width) {
     return wallpaperOf(panel);
 }
 
-function particlesPreviewOf(amount) {
+function particlesPreviewOf(size, colorOf = () => null) {
     const canvas = new St.Widget({width: PARTICLE_CANVAS_WIDTH, height: PARTICLE_CANVAS_HEIGHT, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
-    for (const [left, top] of PARTICLE_SPOTS.slice(0, PARTICLE_PREVIEW_COUNTS[amount])) {
-        const dot = new St.Widget({style_class: 'notch-pref-particle'});
+    const dots = [];
+    for (const [left, top] of PARTICLE_SPOTS.slice(0, PARTICLE_PREVIEW_COUNT)) {
+        const dotSize = PARTICLE_PREVIEW_DOT_SIZES[size];
+        const dot = new St.Widget({style_class: 'notch-pref-particle', width: dotSize, height: dotSize});
         dot.set_position(Math.round(left * PARTICLE_CANVAS_WIDTH), Math.round(top * PARTICLE_CANVAS_HEIGHT));
         canvas.add_child(dot);
+        dots.push(dot);
+    }
+    const color = colorOf();
+    if (color) {
+        for (const dot of dots)
+            dot.style = `background-color: ${color};`;
     }
     return canvas;
 }
@@ -231,13 +247,43 @@ function backdropPreviewOf(backdrop) {
     return card;
 }
 
-// The closed music pill: the artwork at one end and the equaliser design at the other.
+// The closed music pill on a wallpaper, so it reads as a pill and fills whatever width its frame has: the
+// artwork at one end and the equaliser design at the other.
 function equalizerPreviewOf(style) {
-    const pill = new St.BoxLayout({style_class: 'notch-pref-music-pill', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+    const pill = new St.BoxLayout({style_class: 'notch-pref-music-pill', x_expand: true, y_expand: false, x_align: Clutter.ActorAlign.FILL, y_align: Clutter.ActorAlign.CENTER});
     pill.add_child(new St.Widget({style_class: 'notch-pref-music-art', y_align: Clutter.ActorAlign.CENTER}));
     pill.add_child(new St.Widget({x_expand: true}));
     pill.add_child(equalizerGlyphOf(style));
-    return pill;
+    return wallpaperOf(pill);
+}
+
+// The notch pill at rest with a few ghost copies trailing it, which show how a pop-up arrives.
+function alertAnimationPreviewOf(animation) {
+    const stack = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
+    const ghostOf = (offset, opacity) => {
+        const ghost = new St.Widget({style_class: 'notch-pref-alert-pill', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, opacity});
+        if (animation === 'pop')
+            ghost.set({width: Math.round(46 * offset), height: Math.round(14 * offset)});
+        else
+            ghost.translation_y = offset;
+        return ghost;
+    };
+    ALERT_PREVIEW_STEPS[animation].forEach((offset, index) => stack.add_child(ghostOf(offset, 70 - index * 30)));
+    const pill = new St.Widget({style_class: 'notch-pref-alert-pill', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+    pill.add_child(new St.Widget({style_class: 'notch-pref-music-art', x_align: Clutter.ActorAlign.START, y_align: Clutter.ActorAlign.CENTER}));
+    stack.add_child(pill);
+    return wallpaperOf(stack);
+}
+
+// The resting pill with its time and, beside it, the unread number or the app's icon.
+function closedBadgePreviewOf(badge) {
+    const pill = new St.BoxLayout({style_class: 'notch-pref-music-pill notch-pref-badge-pill', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, y_expand: true});
+    pill.add_child(new St.Label({style_class: 'notch-pref-pill-time', text: '9:41', y_align: Clutter.ActorAlign.CENTER}));
+    if (badge === 'number')
+        pill.add_child(new St.Label({style_class: 'notch-badge notch-pref-badge', text: '3', y_align: Clutter.ActorAlign.CENTER}));
+    else if (badge === 'icon')
+        pill.add_child(new St.Widget({style_class: 'notch-pref-music-art', y_align: Clutter.ActorAlign.CENTER}));
+    return wallpaperOf(pill);
 }
 
 function equalizerSizePreviewOf(size) {
@@ -307,9 +353,11 @@ function equalizerGlyphOf(style) {
 export const CustomiseView = GObject.registerClass({
     Signals: {'layout-changed': {}},
 }, class CustomiseView extends St.BoxLayout {
-    _init(settings) {
+    _init(settings, updates, versionText) {
         super._init({style_class: 'notch-custom', ...VERTICAL, x_expand: true});
         this._settings = settings;
+        this._updates = updates;
+        this._versionText = versionText;
         this._syncers = [];
         this._resetArmTimeoutId = 0;
         this._previewPhase = 0;
@@ -322,6 +370,7 @@ export const CustomiseView = GObject.registerClass({
             look: pageOf([this._buildShape(), this._buildColour()], [this._buildPillSize(), this._buildPanelWidth()]),
             media: pageOf([this._buildProgress()], [this._buildBackdrop(), this._buildVisualizer()]),
             motion: pageOf([this._buildParticles(), this._buildEqualizerMotion()]),
+            notifications: pageOf(...this._buildNotifications()),
             general: pageOf(...this._buildGeneral()),
         };
         const tabs = new St.BoxLayout({style_class: 'notch-custom-tabs'});
@@ -347,6 +396,7 @@ export const CustomiseView = GObject.registerClass({
 
         this._settings.connectObject('changed', () => this._syncAll(), this);
         this._interfaceSettings.connectObject(`changed::${CLOCK_FORMAT_KEY}`, () => this._syncAll(), this);
+        this._updates.connectObject('changed', () => this._syncAll(), this);
         this._syncAll();
         this.connect('destroy', () => {
             this._shownTab = null;
@@ -354,6 +404,7 @@ export const CustomiseView = GObject.registerClass({
             this._disarmReset();
             this._settings.disconnectObject(this);
             this._interfaceSettings.disconnectObject(this);
+            this._updates.disconnectObject(this);
         });
     }
 
@@ -529,11 +580,58 @@ export const CustomiseView = GObject.registerClass({
                 this._switchRowOf('24-hour clock', 'Off: 12-hour time with AM and PM.',
                     () => this._interfaceSettings.get_string(CLOCK_FORMAT_KEY) === '24h',
                     isOn => this._interfaceSettings.set_string(CLOCK_FORMAT_KEY, isOn ? '24h' : '12h')),
-                this._settingSwitchRowOf('alerts', 'Notification pop-ups', 'Off: GNOME banners return.'),
+                this._settingSwitchRowOf('osd', 'Volume & brightness', 'Off: GNOME pop-ups return.'),
             ],
             [
-                this._settingSwitchRowOf('osd', 'Volume & brightness', 'Off: GNOME pop-ups return.'),
                 this._settingSwitchRowOf('aiStatus', 'AI status', 'AI sessions, usage and alerts.'),
+                this._settingSwitchRowOf('checkUpdates', 'Check for updates', 'Asks GitHub about once a day.'),
+            ],
+            [this._buildVersion()],
+        ];
+    }
+
+    // The bottom of General: which version runs, what the last check found, and a button to check or to get the new one.
+    _buildVersion() {
+        const group = new St.BoxLayout({style_class: 'notch-pref-group notch-pref-version', x_expand: true});
+        const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        texts.add_child(new St.Label({style_class: 'notch-pref-title', text: `Notch Island ${this._versionText}`}));
+        const status = wrappedLabelOf('notch-pref-about', '');
+        texts.add_child(status);
+        group.add_child(texts);
+        const button = new St.Button({style_class: 'notch-pref-button', can_focus: true, y_align: Clutter.ActorAlign.CENTER});
+        button.connect('clicked', () => {
+            if (this._updates.state === 'available')
+                this._updates.openReleasePage();
+            else
+                this._updates.check();
+        });
+        group.add_child(button);
+        this._syncers.push(() => {
+            const {state, latest} = this._updates;
+            status.text = state === 'available' ? `Version ${latest} is available` : UPDATE_STATUS_TEXT[state];
+            button.label = state === 'available' ? 'Get it' : 'Check now';
+            button.reactive = state !== 'checking';
+            if (state === 'available')
+                button.add_style_pseudo_class('available');
+            else
+                button.remove_style_pseudo_class('available');
+        });
+        return group;
+    }
+
+    _buildNotifications() {
+        const {group: animation} = groupOf('Pop-up animation', 'How a notification arrives in the notch.');
+        animation.add_child(this._choiceRowOf('alertAnimation', ALERT_ANIMATION_CHOICES, alertAnimationPreviewOf));
+        const {group: badge} = groupOf('Closed notch', 'What the resting notch shows for unread notifications.');
+        badge.add_child(this._choiceRowOf('closedBadge', CLOSED_BADGE_CHOICES, closedBadgePreviewOf));
+        return [
+            [animation, badge],
+            [
+                this._settingSwitchRowOf('alerts', 'Notification pop-ups', 'Off: GNOME banners return.'),
+                this._settingSwitchRowOf('alertIcons', 'App icons', 'On pop-ups and in the lists.'),
+            ],
+            [
+                this._settingSwitchRowOf('alertDynamic', 'Dynamic pop-ups', 'Pop-ups grow to fit the whole message.'),
             ],
         ];
     }
@@ -555,15 +653,25 @@ export const CustomiseView = GObject.registerClass({
         return row;
     }
 
-    // Drifting dots beside the title show the chosen amount and speed; they move only while the page is shown.
+    // Dots of the chosen size and colour show how the particles look; they drift behind the music card.
     _buildParticles() {
         const {group: section, titleRow} = groupOf('Particles', 'Behind the music card.');
         titleRow.add_child(this._headerSwitchOf('particles', 'Particles'));
-        section.add_child(captionOf('Amount'));
-        section.add_child(this._choiceRowOf('particleAmount', PARTICLE_AMOUNT_CHOICES, particlesPreviewOf));
-        section.add_child(captionOf('Speed'));
-        section.add_child(this._choiceRowOf('particleSpeed', SPEED_CHOICES, speedPreviewOf));
+        section.add_child(captionOf('Size'));
+        section.add_child(this._choiceRowOf('particleSize', PARTICLE_SIZE_CHOICES, size => particlesPreviewOf(size)));
+        section.add_child(captionOf('Colour'));
+        section.add_child(this._choiceRowOf('particleColor', PARTICLE_COLOR_CHOICES, color => this._particleColorPreviewOf(color)));
         return section;
+    }
+
+    _particleColorPreviewOf(color) {
+        const colorOf = () => ({cover: SAMPLE_PARTICLE_COLOR, accent: ACCENT_COLORS[this._settings.get('accent')], white: WHITE_PARTICLE_COLOR})[color];
+        const canvas = particlesPreviewOf('medium', colorOf);
+        this._syncers.push(() => {
+            for (const dot of canvas.get_children())
+                dot.style = `background-color: ${colorOf()};`;
+        });
+        return canvas;
     }
 
     // A live equaliser beside the title shows the chosen design, size and speed.

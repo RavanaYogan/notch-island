@@ -13,7 +13,9 @@ export const ACCENT_COLORS = Object.freeze({
 });
 export const PILL_WIDTHS = Object.freeze({small: 170, medium: 190, large: 230});
 export const PANEL_WIDTHS = Object.freeze({compact: 600, standard: 640, wide: 720});
-export const PARTICLE_AMOUNTS = Object.freeze({few: 10, normal: 18, many: 30});
+export const PARTICLE_COUNT = 18;
+// Dot sizes in pixels: the smallest and the range added on top, by the dot's place in the field.
+export const PARTICLE_SIZES = Object.freeze({small: {base: 2, spread: 2}, medium: {base: 3, spread: 3}, large: {base: 5, spread: 4}});
 // A speed scales animation durations: calm motion takes longer, lively motion less.
 export const MOTION_SPEEDS = Object.freeze({calm: 1.6, normal: 1, lively: 0.6});
 // Bar width and height, gap between columns, and pixel size for the pixel design, all in pixels.
@@ -27,6 +29,9 @@ const SHAPES = ['island', 'notch'];
 const PROGRESS_STYLES = ['wave', 'pixels', 'comet', 'shape', 'simple', 'hearts'];
 const MEDIA_BACKDROPS = ['cover', 'plain'];
 const EQUALIZER_STYLES = ['island', 'bars', 'pixels', 'dots'];
+const PARTICLE_COLORS = ['cover', 'accent', 'white'];
+const ALERT_ANIMATIONS = ['smooth', 'slide', 'pop', 'bounce'];
+const CLOSED_BADGES = ['number', 'icon', 'off'];
 const SETTING_DEFAULTS = Object.freeze({
     accent: 'blue',
     panelStyle: 'system',
@@ -37,15 +42,21 @@ const SETTING_DEFAULTS = Object.freeze({
     panelWidth: 'standard',
     lyrics: false,
     particles: true,
-    particleAmount: 'normal',
-    particleSpeed: 'normal',
+    particleSize: 'medium',
+    particleColor: 'cover',
     equalizer: true,
     equalizerStyle: 'island',
     equalizerSize: 'medium',
     equalizerSpeed: 'normal',
     alerts: true,
+    alertAnimation: 'smooth',
+    alertIcons: true,
+    alertDynamic: false,
+    closedBadge: 'number',
     osd: true,
     aiStatus: true,
+    checkUpdates: true,
+    updateCheckedAt: 0,
 });
 const ALLOWED_VALUES = Object.freeze({
     accent: Object.keys(ACCENT_COLORS),
@@ -55,8 +66,10 @@ const ALLOWED_VALUES = Object.freeze({
     mediaBackdrop: MEDIA_BACKDROPS,
     pillSize: Object.keys(PILL_WIDTHS),
     panelWidth: Object.keys(PANEL_WIDTHS),
-    particleAmount: Object.keys(PARTICLE_AMOUNTS),
-    particleSpeed: Object.keys(MOTION_SPEEDS),
+    particleSize: Object.keys(PARTICLE_SIZES),
+    particleColor: PARTICLE_COLORS,
+    alertAnimation: ALERT_ANIMATIONS,
+    closedBadge: CLOSED_BADGES,
     equalizerStyle: EQUALIZER_STYLES,
     equalizerSize: Object.keys(EQUALIZER_SIZES),
     equalizerSpeed: Object.keys(MOTION_SPEEDS),

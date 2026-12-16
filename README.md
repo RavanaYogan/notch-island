@@ -20,13 +20,18 @@ Wayland and X11, with no extra packages to install.
 Website: **[ravanayogan.github.io/notch-island](https://ravanayogan.github.io/notch-island/)**
 
 <p align="center">
+  <img src="screenshots/demo.webp" width="720"
+       alt="Notch Island demo on GNOME: the pill in the top bar, charging and volume pop-ups, earbuds connecting with a battery ring, the home panel, media player, Pomodoro timer, settings and an update alert with a Get it button">
+</p>
+
+<p align="center">
   <img src="screenshots/home.png" width="640"
        alt="Notch Island open on the GNOME desktop: clock, date, month calendar, CPU and RAM monitor and a notification">
 </p>
 
 | Charging | Volume keys | Earbuds connected | Pomodoro running |
 | --- | --- | --- | --- |
-| <img src="screenshots/pill-charging.png" width="200" alt="Notch Island live activity on Linux: charging animation with battery level and percentage in the pill"> | <img src="screenshots/pill-volume.png" width="200" alt="Notch Island volume pop-up in the GNOME notch pill with a level bar"> | <img src="screenshots/pill-earbuds.png" width="200" alt="Notch Island Bluetooth earbuds connected live activity with battery level"> | <img src="screenshots/pill-timer.png" width="200" alt="Notch Island closed pill with a Pomodoro countdown beside the time"> |
+| <img src="screenshots/pill-charging.png" width="200" alt="Notch Island live activity on Linux: charging animation with battery level and percentage in the pill"> | <img src="screenshots/pill-volume.png" width="200" alt="Notch Island volume pop-up in the GNOME notch pill with a level bar"> | <img src="screenshots/pill-earbuds.png" width="200" alt="Notch Island earbuds pop-up: white earbuds, Connected above the name and a green battery ring at 82%"> | <img src="screenshots/pill-timer.png" width="200" alt="Notch Island closed pill with a Pomodoro countdown beside the time"> |
 
 Done by Malan Amirtha Yogan
 
@@ -177,7 +182,7 @@ gnome-extensions install --force notch-island.zip
 git -C ~/.local/share/gnome-shell/extensions/notch-island@ravanayogan.github.io pull
 ```
 
-After restarting, check that the new version is running (for example `Version: 2.4 (15)`):
+After restarting, check that the new version is running (for example `Version: 2.5 (16)`):
 
 ```sh
 gnome-extensions info notch-island@ravanayogan.github.io

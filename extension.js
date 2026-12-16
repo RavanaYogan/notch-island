@@ -383,8 +383,14 @@ const NotchIsland = GObject.registerClass({
         return this._mode === 'expanded';
     }
 
-    showAlert({gicon, color, title, detail, seconds, isNotification = false}) {
+    // An action adds a button at the right, like "Get it" on the update alert. While the pointer is over such an
+    // alert it stays as it is, so the button can be clicked, instead of the notch opening.
+    showAlert({gicon, color, title, detail, seconds, isNotification = false, action = null}) {
         this._hasActivity = false;
+        this._alertAction = action;
+        this._alertActionButton.label = action?.label ?? '';
+        this._alertActionButton.visible = action !== null;
+        this._alertDetail.visible = Boolean(detail);
         this._clearTimeout('_activityTimeoutId');
         this._isAlertDynamic = isNotification && this._settings.get('alertDynamic');
         this._alertIcon.gicon = gicon;
@@ -396,6 +402,8 @@ const NotchIsland = GObject.registerClass({
         this._hasAlert = true;
         this._clearTimeout('_alertTimeoutId');
         this._alertTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, seconds, () => {
+            if (this._alertAction && this.hover && this._mode === 'alert')
+                return GLib.SOURCE_CONTINUE;
             this._alertTimeoutId = 0;
             this._hasAlert = false;
             if (this._mode === 'alert')
@@ -416,7 +424,8 @@ const NotchIsland = GObject.registerClass({
         const detailText = this._alertDetail.clutter_text;
         detailText.line_wrap = this._isAlertDynamic;
         detailText.ellipsize = this._isAlertDynamic ? Pango.EllipsizeMode.NONE : Pango.EllipsizeMode.END;
-        this._alertBox.width = this._isAlertDynamic ? ALERT_DYNAMIC_WIDTH : -1;
+        this._alertBox.width = this._isAlertDynamic ? ALERT_DYNAMIC_WIDTH : this._alertAction ? ALERT_WIDTH : -1;
+        this._alertTexts.x_expand = this._alertAction !== null;
         const textStyle = this._isAlertDynamic ? `max-width: ${ALERT_DYNAMIC_TEXT_WIDTH}px;` : null;
         this._alertTitle.style = textStyle;
         this._alertDetail.style = textStyle;
@@ -836,13 +845,30 @@ const NotchIsland = GObject.registerClass({
             visible: false,
         });
         this._alertIcon = new St.Icon({style_class: 'notch-alert-icon', y_align: Clutter.ActorAlign.CENTER});
-        const alertTexts = new St.BoxLayout({...VERTICAL, y_align: Clutter.ActorAlign.CENTER});
+        this._alertTexts = new St.BoxLayout({...VERTICAL, y_align: Clutter.ActorAlign.CENTER});
         this._alertTitle = new St.Label({style_class: 'notch-alert-title'});
         this._alertDetail = new St.Label({style_class: 'notch-alert-detail'});
-        alertTexts.add_child(this._alertTitle);
-        alertTexts.add_child(this._alertDetail);
+        this._alertTexts.add_child(this._alertTitle);
+        this._alertTexts.add_child(this._alertDetail);
+        this._alertAction = null;
+        this._alertActionButton = new St.Button({
+            style_class: 'notch-alert-action',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._alertActionButton.connect('clicked', () => {
+            const action = this._alertAction;
+            this._alertAction = null;
+            this._clearTimeout('_alertTimeoutId');
+            this._hasAlert = false;
+            if (this._mode === 'alert')
+                this._setMode(this._restingMode());
+            action?.onClick();
+        });
         this._alertBox.add_child(this._alertIcon);
-        this._alertBox.add_child(alertTexts);
+        this._alertBox.add_child(this._alertTexts);
+        this._alertBox.add_child(this._alertActionButton);
         this.add_child(this._alertBox);
     }
 
@@ -1518,6 +1544,8 @@ const NotchIsland = GObject.registerClass({
         const delay = this.hover ? EXPAND_DELAY_MS : COLLAPSE_DELAY_MS;
         this._hoverTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
             this._hoverTimeoutId = 0;
+            if (this.hover && this._alertAction && this._mode === 'alert' && !this._isDropOpen)
+                return GLib.SOURCE_REMOVE;
             if (this.hover || this._isDropOpen || this._headerMenus.some(menu => menu.isOpen))
                 this._setMode('expanded');
             else
@@ -1882,8 +1910,9 @@ export default class NotchIslandExtension extends Extension {
             gicon: Gio.ThemedIcon.new(UPDATE_ICON),
             color: STATE_COLORS.busy,
             title: `Update ${version} available`,
-            detail: 'Get it in Customise, General',
+            detail: '',
             seconds: UPDATE_ALERT_SECONDS,
+            action: {label: 'Get it', onClick: () => this._updates?.openReleasePage()},
         });
     }
 

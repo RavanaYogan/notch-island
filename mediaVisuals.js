@@ -7,7 +7,7 @@ import Soup from 'gi://Soup?version=3.0';
 import St from 'gi://St';
 
 import {VERTICAL} from './compat.js';
-import {EQUALIZER_SIZES, MOTION_SPEEDS, PARTICLE_AMOUNTS} from './settings.js';
+import {ACCENT_COLORS, EQUALIZER_SIZES, MOTION_SPEEDS, PARTICLE_COUNT, PARTICLE_SIZES} from './settings.js';
 
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 
@@ -33,7 +33,7 @@ const ISLAND_BAR_COUNT = 6;
 const ISLAND_EXTRA_HEIGHT = 4;
 const ISLAND_MIN_SCALE = 0.3;
 const ISLAND_STEP_SHARE = 0.5;
-const DEFAULT_PARTICLE_LOOK = {amount: 'normal', speed: 'normal'};
+const DEFAULT_PARTICLE_LOOK = {size: 'medium', color: 'cover', accent: 'blue'};
 const DEFAULT_EQUALIZER_LOOK = {style: 'island', size: 'medium', speed: 'normal'};
 
 function randomBetween(low, high) {
@@ -139,28 +139,39 @@ class ParticleField extends St.Widget {
         this.connect('destroy', () => this.stop());
     }
 
-    // How many dots drift and how fast; a running field restarts with the new dots.
-    setLook({amount, speed}) {
+    // How big the dots are and what colour they take; a running field restarts with the new dots.
+    setLook({size, color, accent}) {
         const wasRunning = this._isRunning;
         this.stop();
-        this._speed = MOTION_SPEEDS[speed];
+        this._colorMode = color;
+        this._accentColor = ACCENT_COLORS[accent];
         this.destroy_all_children();
         this._dots = [];
-        for (let index = 0; index < PARTICLE_AMOUNTS[amount]; index++) {
-            const size = 3 + index % 3;
-            const dot = new St.Widget({style_class: 'notch-particle', width: size, height: size, opacity: 0});
+        const {base, spread} = PARTICLE_SIZES[size];
+        for (let index = 0; index < PARTICLE_COUNT; index++) {
+            const dotSize = base + index % (spread + 1);
+            const dot = new St.Widget({style_class: 'notch-particle', width: dotSize, height: dotSize, opacity: 0});
             this.add_child(dot);
             this._dots.push(dot);
         }
-        this.setTint(this._tint);
+        this._paintDots();
         if (wasRunning)
             this.start();
     }
 
     setTint(tint) {
         this._tint = tint;
+        this._paintDots();
+    }
+
+    _paintDots() {
+        let style = null;
+        if (this._colorMode === 'accent')
+            style = `background-color: ${this._accentColor};`;
+        else if (this._colorMode === 'cover' && this._tint)
+            style = `background-color: rgb(${rgbTextOf(this._tint)});`;
         for (const dot of this._dots)
-            dot.style = tint ? `background-color: rgb(${rgbTextOf(tint)});` : null;
+            dot.style = style;
     }
 
     start() {

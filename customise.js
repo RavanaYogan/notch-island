@@ -1,3 +1,4 @@
+import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -5,7 +6,8 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {VERTICAL} from './compat.js';
-import {ParticleField, PillEqualizer} from './mediaVisuals.js';
+import {PillEqualizer} from './mediaVisuals.js';
+import {PROGRESS_LOOKS, paintProgressLook} from './progressLooks.js';
 import {ACCENT_COLORS} from './settings.js';
 
 const DEFAULT_ACCENT = ACCENT_COLORS.blue;
@@ -17,18 +19,42 @@ const THEME_CHOICES = [
     ['light', 'Light', 'weather-clear-symbolic'],
 ];
 const SIZE_CHOICES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
+const EQUALIZER_SIZE_GLYPHS = {small: [2, 8, 1], medium: [3, 11, 2], large: [4, 14, 2]};
 const PANEL_WIDTH_CHOICES = [['compact', 'Compact'], ['standard', 'Standard'], ['wide', 'Wide']];
 const SPEED_CHOICES = [['calm', 'Calm'], ['normal', 'Normal'], ['lively', 'Lively']];
-const PARTICLE_AMOUNT_CHOICES = [['few', 'Few'], ['normal', 'Normal'], ['many', 'Many']];
+const PARTICLE_SIZE_CHOICES = [['small', 'Fine'], ['medium', 'Medium'], ['large', 'Large']];
+const PARTICLE_COLOR_CHOICES = [['cover', 'Cover'], ['accent', 'Accent'], ['white', 'White']];
+const ALERT_ANIMATION_CHOICES = [['smooth', 'Smooth'], ['slide', 'Slide'], ['pop', 'Pop'], ['bounce', 'Bounce']];
+const CLOSED_BADGE_CHOICES = [['number', 'Number'], ['icon', 'App icon'], ['off', 'Off']];
 const EQUALIZER_STYLE_CHOICES = [['island', 'Island'], ['bars', 'Bars'], ['pixels', 'Pixels'], ['dots', 'Dots']];
 const CLOCK_FORMAT_KEY = 'clock-format';
-const TABS = [['look', 'Look'], ['media', 'Media'], ['general', 'General']];
+const TABS = [['look', 'Look'], ['media', 'Media'], ['motion', 'Motion'], ['notifications', 'Notifications'], ['general', 'General']];
+const SHAPE_CHOICES = [['island', 'Island'], ['notch', 'Notch']];
+const BACKDROP_CHOICES = [['cover', 'Album colours'], ['plain', 'Plain']];
+const PROGRESS_PREVIEW_FRAME_MS = 40;
+const SAMPLE_TINT = [1, 0.478, 0.349];
+const SAMPLE_SEED = 'Notch Island';
 const CHECK_ICON = 'object-select-symbolic';
 const RESET_ICON = 'edit-undo-symbolic';
 const RESET_CONFIRM_ICON = 'object-select-symbolic';
 const RESET_CONFIRM_SECONDS = 3;
-const PARTICLE_PREVIEW_WIDTH = 90;
-const PARTICLE_PREVIEW_HEIGHT = 22;
+// Picture sizes inside the choice frames, scaled down from the real notch.
+const PILL_PREVIEW_WIDTHS = {small: 36, medium: 42, large: 52};
+const PANEL_PREVIEW_WIDTHS = {compact: 44, standard: 50, wide: 60};
+const PARTICLE_PREVIEW_DOT_SIZES = {small: 2, medium: 3, large: 5};
+const PARTICLE_PREVIEW_COUNT = 9;
+const SAMPLE_PARTICLE_COLOR = '#ff7a59';
+const WHITE_PARTICLE_COLOR = '#ffffff';
+const ALERT_PREVIEW_STEPS = {smooth: [], slide: [-5, -10], pop: [0.8, 0.6], bounce: [5, -3]};
+const UPDATE_STATUS_TEXT = {idle: 'Not checked yet', checking: 'Checking...', current: 'You have the latest version', failed: 'Could not reach GitHub'};
+// Fixed spots for the still particle pictures, as fractions of the picture's width and height.
+const PARTICLE_SPOTS = [
+    [0.12, 0.3], [0.52, 0.7], [0.82, 0.25], [0.32, 0.55], [0.7, 0.5], [0.22, 0.8], [0.6, 0.2],
+    [0.42, 0.35], [0.9, 0.72], [0.08, 0.6], [0.48, 0.9], [0.76, 0.85],
+];
+const PARTICLE_CANVAS_WIDTH = 64;
+const PARTICLE_CANVAS_HEIGHT = 28;
+const SPEED_CHEVRONS = {calm: 1, normal: 2, lively: 3};
 const GLYPH_LEVELS = [0.55, 1, 0.75, 0.4];
 const ISLAND_GLYPH_LEVELS = [0.4, 0.8, 1, 0.6, 0.85, 0.45];
 const ISLAND_GLYPH_MARK_SIZE = 2;
@@ -57,25 +83,221 @@ function switchOf() {
     return {track, setState};
 }
 
-function sectionOf(title) {
-    const section = new St.BoxLayout({style_class: 'notch-cc-section', ...VERTICAL, x_expand: true});
-    const titleRow = new St.BoxLayout({style_class: 'notch-custom-section-header'});
-    titleRow.add_child(new St.Label({style_class: 'notch-cc-section-title', text: title, x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
-    section.add_child(titleRow);
-    return {section, titleRow};
+function wrappedLabelOf(styleClass, text) {
+    const label = new St.Label({style_class: styleClass, text});
+    label.clutter_text.line_wrap = true;
+    label.clutter_text.ellipsize = 0;
+    return label;
+}
+
+// A rounded group, as on the Windows version: the setting's name and a line on what it does, then its options.
+// The title row has room at its right for a live preview or a switch.
+function groupOf(title, description) {
+    const group = new St.BoxLayout({style_class: 'notch-pref-group', ...VERTICAL, x_expand: true});
+    const titleRow = new St.BoxLayout({style_class: 'notch-pref-header', y_align: Clutter.ActorAlign.START});
+    const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+    texts.add_child(new St.Label({style_class: 'notch-pref-title', text: title}));
+    texts.add_child(wrappedLabelOf('notch-pref-about', description));
+    titleRow.add_child(texts);
+    group.add_child(titleRow);
+    return {group, titleRow};
 }
 
 function captionOf(text) {
     return new St.Label({style_class: 'notch-custom-caption', text});
 }
 
-// Two cards side by side, sharing the width evenly whatever their contents ask for.
-function pageOf(...cards) {
-    const page = new St.BoxLayout({style_class: 'notch-custom-page', x_expand: true});
-    page.layout_manager.homogeneous = true;
-    for (const card of cards)
-        page.add_child(card);
+// Rows of cards; the cards of a row share its width evenly whatever their contents ask for.
+function pageOf(...rows) {
+    const page = new St.BoxLayout({style_class: 'notch-custom-page', ...VERTICAL, x_expand: true});
+    for (const cards of rows) {
+        const row = new St.BoxLayout({style_class: 'notch-custom-page-row', x_expand: true});
+        row.layout_manager.homogeneous = true;
+        for (const card of cards)
+            row.add_child(card);
+        page.add_child(row);
+    }
     return page;
+}
+
+// The top of a screen: a wallpaper for the notch pictures to hang from.
+function wallpaperOf(child) {
+    return new St.Bin({style_class: 'notch-pref-wallpaper', x_expand: true, y_expand: true, y_align: Clutter.ActorAlign.FILL, child});
+}
+
+function pillPreviewOf(size) {
+    const pill = new St.Bin({
+        style_class: 'notch-pref-pill',
+        width: PILL_PREVIEW_WIDTHS[size],
+        x_align: Clutter.ActorAlign.CENTER,
+        y_align: Clutter.ActorAlign.START,
+        child: new St.Label({style_class: 'notch-pref-pill-time', text: '9:41', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER}),
+    });
+    return wallpaperOf(pill);
+}
+
+function panelPreviewOf(width) {
+    const panel = new St.BoxLayout({
+        style_class: 'notch-pref-panel',
+        ...VERTICAL,
+        width: PANEL_PREVIEW_WIDTHS[width],
+        x_align: Clutter.ActorAlign.CENTER,
+        y_align: Clutter.ActorAlign.START,
+    });
+    for (const lineWidth of [0.7, 0.45])
+        panel.add_child(new St.Widget({style_class: 'notch-pref-panel-line', width: Math.round(PANEL_PREVIEW_WIDTHS[width] * lineWidth)}));
+    return wallpaperOf(panel);
+}
+
+function particlesPreviewOf(size, colorOf = () => null) {
+    const canvas = new St.Widget({width: PARTICLE_CANVAS_WIDTH, height: PARTICLE_CANVAS_HEIGHT, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+    const dots = [];
+    for (const [left, top] of PARTICLE_SPOTS.slice(0, PARTICLE_PREVIEW_COUNT)) {
+        const dotSize = PARTICLE_PREVIEW_DOT_SIZES[size];
+        const dot = new St.Widget({style_class: 'notch-pref-particle', width: dotSize, height: dotSize});
+        dot.set_position(Math.round(left * PARTICLE_CANVAS_WIDTH), Math.round(top * PARTICLE_CANVAS_HEIGHT));
+        canvas.add_child(dot);
+        dots.push(dot);
+    }
+    const color = colorOf();
+    if (color) {
+        for (const dot of dots)
+            dot.style = `background-color: ${color};`;
+    }
+    return canvas;
+}
+
+function speedPreviewOf(speed) {
+    return new St.Label({
+        style_class: 'notch-pref-speed',
+        text: '\u203a'.repeat(SPEED_CHEVRONS[speed]),
+        x_align: Clutter.ActorAlign.CENTER,
+        y_align: Clutter.ActorAlign.CENTER,
+    });
+}
+
+// The top of a screen with a wallpaper, and the notch hanging from its edge or the island floating under it.
+function shapePreviewOf(shape) {
+    const wallpaper = new St.DrawingArea({x_expand: true, y_expand: true});
+    wallpaper.connect('repaint', area => {
+        const cr = area.get_context();
+        const [width, height] = area.get_surface_size();
+        cr.newSubPath();
+        cr.arc(width - 7, 7, 7, -Math.PI / 2, 0);
+        cr.arc(width - 7, height - 7, 7, 0, Math.PI / 2);
+        cr.arc(7, height - 7, 7, Math.PI / 2, Math.PI);
+        cr.arc(7, 7, 7, Math.PI, 1.5 * Math.PI);
+        cr.closePath();
+        cr.clip();
+        const gradient = new Cairo.LinearGradient(0, 0, width, height * 0.4);
+        gradient.addColorStopRGB(0, 0.184, 0.29, 0.47);
+        gradient.addColorStopRGB(1, 0.478, 0.282, 0.541);
+        cr.setSource(gradient);
+        cr.paint();
+        cr.translate(Math.round((width - 56) / 2), 0);
+        cr.setSourceRGBA(0, 0, 0, 1);
+        if (shape === 'island') {
+            cr.translate(0, 5);
+            cr.newSubPath();
+            cr.arc(49, 7, 7, -Math.PI / 2, Math.PI / 2);
+            cr.arc(7, 7, 7, Math.PI / 2, 1.5 * Math.PI);
+            cr.closePath();
+        } else {
+            cr.newPath();
+            cr.arc(0, 4, 4, -Math.PI / 2, 0);
+            cr.lineTo(4, 8);
+            cr.arcNegative(10, 8, 6, Math.PI, Math.PI / 2);
+            cr.lineTo(46, 14);
+            cr.arcNegative(46, 8, 6, Math.PI / 2, 0);
+            cr.lineTo(52, 4);
+            cr.arc(56, 4, 4, Math.PI, 1.5 * Math.PI);
+            cr.closePath();
+        }
+        cr.fill();
+        cr.$dispose();
+    });
+    const time = new St.Label({
+        style_class: 'notch-pref-pill-time',
+        text: '9:41',
+        x_align: Clutter.ActorAlign.CENTER,
+        y_align: Clutter.ActorAlign.START,
+        style: `margin-top: ${shape === 'island' ? 7 : 3}px;`,
+    });
+    const stack = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
+    stack.add_child(wallpaper);
+    stack.add_child(time);
+    return stack;
+}
+
+// A tiny music card: cover, title and artist lines, over the cover's colours or the plain surface.
+function backdropPreviewOf(backdrop) {
+    const card = new St.BoxLayout({
+        style_class: `notch-pref-card notch-pref-card-${backdrop}`,
+        x_expand: true,
+        y_expand: true,
+        x_align: Clutter.ActorAlign.FILL,
+    });
+    const content = new St.BoxLayout({x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, x_expand: true});
+    content.add_child(new St.Widget({style_class: 'notch-pref-card-art', y_align: Clutter.ActorAlign.CENTER}));
+    const lines = new St.BoxLayout({...VERTICAL, style_class: 'notch-pref-card-lines', y_align: Clutter.ActorAlign.CENTER});
+    lines.add_child(new St.Widget({style_class: 'notch-pref-card-title'}));
+    lines.add_child(new St.Widget({style_class: 'notch-pref-card-artist'}));
+    content.add_child(lines);
+    card.add_child(content);
+    return card;
+}
+
+// The closed music pill on a wallpaper, so it reads as a pill and fills whatever width its frame has: the
+// artwork at one end and the equaliser design at the other.
+function equalizerPreviewOf(style) {
+    const pill = new St.BoxLayout({style_class: 'notch-pref-music-pill', x_expand: true, y_expand: false, x_align: Clutter.ActorAlign.FILL, y_align: Clutter.ActorAlign.CENTER});
+    pill.add_child(new St.Widget({style_class: 'notch-pref-music-art', y_align: Clutter.ActorAlign.CENTER}));
+    pill.add_child(new St.Widget({x_expand: true}));
+    pill.add_child(equalizerGlyphOf(style));
+    return wallpaperOf(pill);
+}
+
+// The notch pill at rest with a few ghost copies trailing it, which show how a pop-up arrives.
+function alertAnimationPreviewOf(animation) {
+    const stack = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
+    const ghostOf = (offset, opacity) => {
+        const ghost = new St.Widget({style_class: 'notch-pref-alert-pill', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, opacity});
+        if (animation === 'pop')
+            ghost.set({width: Math.round(46 * offset), height: Math.round(14 * offset)});
+        else
+            ghost.translation_y = offset;
+        return ghost;
+    };
+    ALERT_PREVIEW_STEPS[animation].forEach((offset, index) => stack.add_child(ghostOf(offset, 70 - index * 30)));
+    const pill = new St.Widget({style_class: 'notch-pref-alert-pill', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+    pill.add_child(new St.Widget({style_class: 'notch-pref-music-art', x_align: Clutter.ActorAlign.START, y_align: Clutter.ActorAlign.CENTER}));
+    stack.add_child(pill);
+    return wallpaperOf(stack);
+}
+
+// The resting pill with its time and, beside it, the unread number or the app's icon.
+function closedBadgePreviewOf(badge) {
+    const pill = new St.BoxLayout({style_class: 'notch-pref-music-pill notch-pref-badge-pill', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, y_expand: true});
+    pill.add_child(new St.Label({style_class: 'notch-pref-pill-time', text: '9:41', y_align: Clutter.ActorAlign.CENTER}));
+    if (badge === 'number')
+        pill.add_child(new St.Label({style_class: 'notch-badge notch-pref-badge', text: '3', y_align: Clutter.ActorAlign.CENTER}));
+    else if (badge === 'icon')
+        pill.add_child(new St.Widget({style_class: 'notch-pref-music-art', y_align: Clutter.ActorAlign.CENTER}));
+    return wallpaperOf(pill);
+}
+
+function equalizerSizePreviewOf(size) {
+    const [barWidth, barHeight, gap] = EQUALIZER_SIZE_GLYPHS[size];
+    const glyph = new St.BoxLayout({style: `spacing: ${gap}px;`, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+    for (const level of GLYPH_LEVELS) {
+        glyph.add_child(new St.Widget({
+            style_class: 'notch-custom-glyph-mark',
+            width: barWidth,
+            height: Math.max(2, Math.round(barHeight * level)),
+            y_align: Clutter.ActorAlign.END,
+        }));
+    }
+    return glyph;
 }
 
 // A still picture of an equaliser design for its choice button: island bars, bars, lit pixels or dots at set levels.
@@ -131,18 +353,25 @@ function equalizerGlyphOf(style) {
 export const CustomiseView = GObject.registerClass({
     Signals: {'layout-changed': {}},
 }, class CustomiseView extends St.BoxLayout {
-    _init(settings) {
+    _init(settings, updates, versionText) {
         super._init({style_class: 'notch-custom', ...VERTICAL, x_expand: true});
         this._settings = settings;
+        this._updates = updates;
+        this._versionText = versionText;
         this._syncers = [];
         this._resetArmTimeoutId = 0;
+        this._previewPhase = 0;
+        this._previewTickId = 0;
+        this._shownTab = TABS[0][0];
         // The clock format is GNOME's own setting, so the notch, the lock screen and the reset times agree.
         this._interfaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
 
         const pages = {
-            look: pageOf(this._buildColour(), this._buildSize()),
-            media: pageOf(this._buildParticles(), this._buildEqualizer()),
-            general: pageOf(this._buildClockAndAlerts(), this._buildAi()),
+            look: pageOf([this._buildShape(), this._buildColour()], [this._buildPillSize(), this._buildPanelWidth()]),
+            media: pageOf([this._buildProgress()], [this._buildBackdrop(), this._buildVisualizer()]),
+            motion: pageOf([this._buildParticles(), this._buildEqualizerMotion()]),
+            notifications: pageOf(...this._buildNotifications()),
+            general: pageOf(...this._buildGeneral()),
         };
         const tabs = new St.BoxLayout({style_class: 'notch-custom-tabs'});
         this._tabButtons = {};
@@ -162,15 +391,20 @@ export const CustomiseView = GObject.registerClass({
         this.connect('notify::mapped', () => {
             if (!this.mapped)
                 this._disarmReset();
+            this._syncPreviewTicking();
         });
 
         this._settings.connectObject('changed', () => this._syncAll(), this);
         this._interfaceSettings.connectObject(`changed::${CLOCK_FORMAT_KEY}`, () => this._syncAll(), this);
+        this._updates.connectObject('changed', () => this._syncAll(), this);
         this._syncAll();
         this.connect('destroy', () => {
+            this._shownTab = null;
+            this._syncPreviewTicking();
             this._disarmReset();
             this._settings.disconnectObject(this);
             this._interfaceSettings.disconnectObject(this);
+            this._updates.disconnectObject(this);
         });
     }
 
@@ -179,7 +413,25 @@ export const CustomiseView = GObject.registerClass({
             page.visible = pageName === name;
             this._tabButtons[pageName].checked = pageName === name;
         }
+        this._shownTab = name;
+        this._syncPreviewTicking();
         this.emit('layout-changed');
+    }
+
+    // The progress pictures move only while the Media tab is on screen, about 25 frames a second.
+    _syncPreviewTicking() {
+        const shouldTick = this.mapped && this._shownTab === 'media';
+        if (shouldTick && !this._previewTickId) {
+            this._previewTickId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PROGRESS_PREVIEW_FRAME_MS, () => {
+                this._previewPhase += PROGRESS_PREVIEW_FRAME_MS / 1000;
+                for (const area of this._progressAreas)
+                    area.queue_repaint();
+                return GLib.SOURCE_CONTINUE;
+            });
+        } else if (!shouldTick && this._previewTickId) {
+            GLib.source_remove(this._previewTickId);
+            this._previewTickId = 0;
+        }
     }
 
     // A small icon beside the General tab. It asks for a second click within a few seconds, so one stray click
@@ -223,9 +475,8 @@ export const CustomiseView = GObject.registerClass({
     }
 
     _buildColour() {
-        const {section, titleRow} = sectionOf('COLOUR');
+        const {group, titleRow} = groupOf('Accent colour', 'Buttons, bars and highlights.');
         titleRow.add_child(this._themeToggleOf());
-        section.add_child(captionOf('Accent colour'));
         const swatches = new St.BoxLayout({style_class: 'notch-custom-swatches'});
         for (const [name, color] of Object.entries(ACCENT_COLORS)) {
             const check = new St.Icon({
@@ -248,22 +499,53 @@ export const CustomiseView = GObject.registerClass({
             });
             swatches.add_child(swatch);
         }
-        section.add_child(swatches);
-        return section;
+        group.add_child(swatches);
+        return group;
     }
 
-    _buildSize() {
-        const {section} = sectionOf('SIZE');
-        section.add_child(captionOf('Closed pill'));
-        section.add_child(this._choiceRowOf('pillSize', SIZE_CHOICES));
-        section.add_child(captionOf('Open panel'));
-        section.add_child(this._choiceRowOf('panelWidth', PANEL_WIDTH_CHOICES));
-        return section;
+    _buildShape() {
+        const {group} = groupOf('Shape', 'A floating island, or a notch hanging from the edge.');
+        group.add_child(this._choiceRowOf('shape', SHAPE_CHOICES, shapePreviewOf));
+        return group;
+    }
+
+    _buildProgress() {
+        const {group} = groupOf('Progress bar', 'How the card shows how far the song has played.');
+        this._progressAreas = [];
+        group.add_child(this._choiceRowOf('progressStyle', PROGRESS_LOOKS, look => this._progressPreviewOf(look)));
+        return group;
+    }
+
+    // A live picture of a progress look, at 62% in a sample colour; it moves while the Media tab is shown.
+    _progressPreviewOf(look) {
+        const area = new St.DrawingArea({style_class: 'notch-pref-progress', x_expand: true, y_expand: true});
+        area.connect('repaint', canvas => {
+            const cr = canvas.get_context();
+            const [width, height] = canvas.get_surface_size();
+            paintProgressLook(cr, width, height, {
+                look,
+                fraction: 0.62,
+                tint: SAMPLE_TINT,
+                phase: this._previewPhase,
+                isPlaying: true,
+                hasPlayer: true,
+                seed: SAMPLE_SEED,
+            });
+            cr.$dispose();
+        });
+        this._progressAreas.push(area);
+        return area;
+    }
+
+    _buildBackdrop() {
+        const {group} = groupOf('Background', 'Behind the music card: cover colours or plain.');
+        group.add_child(this._choiceRowOf('mediaBackdrop', BACKDROP_CHOICES, backdropPreviewOf));
+        return group;
     }
 
     // System, dark and light as three icons in one pill; the chosen one is filled with the accent.
     _themeToggleOf() {
-        const toggle = new St.BoxLayout({style_class: 'notch-custom-theme-toggle', y_align: Clutter.ActorAlign.CENTER});
+        const toggle = new St.BoxLayout({style_class: 'notch-custom-theme-toggle', y_align: Clutter.ActorAlign.START});
         for (const [value, label, iconName] of THEME_CHOICES) {
             const option = new St.Button({
                 style_class: 'notch-custom-theme-option',
@@ -280,60 +562,121 @@ export const CustomiseView = GObject.registerClass({
         return toggle;
     }
 
-    _buildClockAndAlerts() {
-        const {section} = sectionOf('CLOCK & ALERTS');
-        section.add_child(this._switchRowOf('24-hour clock', 'Off: 12-hour time with AM and PM',
-            () => this._interfaceSettings.get_string(CLOCK_FORMAT_KEY) === '24h',
-            isOn => this._interfaceSettings.set_string(CLOCK_FORMAT_KEY, isOn ? '24h' : '12h')));
-        section.add_child(this._settingSwitchRowOf('alerts', 'Notification pop-ups', 'Off: GNOME banners return'));
-        section.add_child(this._settingSwitchRowOf('osd', 'Volume & brightness', 'Off: GNOME pop-ups return'));
-        return section;
+    _buildPillSize() {
+        const {group} = groupOf('Closed pill', 'How wide the notch is when it rests.');
+        group.add_child(this._choiceRowOf('pillSize', SIZE_CHOICES, pillPreviewOf));
+        return group;
     }
 
-    _buildAi() {
-        const {section} = sectionOf('AI');
-        section.add_child(this._settingSwitchRowOf('aiStatus', 'AI status', 'AI sessions, usage and alerts'));
-        return section;
+    _buildPanelWidth() {
+        const {group} = groupOf('Open panel', 'How wide the notch opens.');
+        group.add_child(this._choiceRowOf('panelWidth', PANEL_WIDTH_CHOICES, panelPreviewOf));
+        return group;
+    }
+
+    _buildGeneral() {
+        return [
+            [
+                this._switchRowOf('24-hour clock', 'Off: 12-hour time with AM and PM.',
+                    () => this._interfaceSettings.get_string(CLOCK_FORMAT_KEY) === '24h',
+                    isOn => this._interfaceSettings.set_string(CLOCK_FORMAT_KEY, isOn ? '24h' : '12h')),
+                this._settingSwitchRowOf('osd', 'Volume & brightness', 'Off: GNOME pop-ups return.'),
+            ],
+            [
+                this._settingSwitchRowOf('aiStatus', 'AI status', 'AI sessions, usage and alerts.'),
+                this._settingSwitchRowOf('checkUpdates', 'Check for updates', 'Asks GitHub about once a day.'),
+            ],
+            [this._buildVersion()],
+        ];
+    }
+
+    // The bottom of General: which version runs, what the last check found, and a button to check or to get the new one.
+    _buildVersion() {
+        const group = new St.BoxLayout({style_class: 'notch-pref-group notch-pref-version', x_expand: true});
+        const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        texts.add_child(new St.Label({style_class: 'notch-pref-title', text: `Notch Island ${this._versionText}`}));
+        const status = wrappedLabelOf('notch-pref-about', '');
+        texts.add_child(status);
+        group.add_child(texts);
+        const button = new St.Button({style_class: 'notch-pref-button', can_focus: true, y_align: Clutter.ActorAlign.CENTER});
+        button.connect('clicked', () => {
+            if (this._updates.state === 'available')
+                this._updates.openReleasePage();
+            else
+                this._updates.check();
+        });
+        group.add_child(button);
+        this._syncers.push(() => {
+            const {state, latest} = this._updates;
+            status.text = state === 'available' ? `Version ${latest} is available` : UPDATE_STATUS_TEXT[state];
+            button.label = state === 'available' ? 'Get it' : 'Check now';
+            button.reactive = state !== 'checking';
+            if (state === 'available')
+                button.add_style_pseudo_class('available');
+            else
+                button.remove_style_pseudo_class('available');
+        });
+        return group;
+    }
+
+    _buildNotifications() {
+        const {group: animation} = groupOf('Pop-up animation', 'How a notification arrives in the notch.');
+        animation.add_child(this._choiceRowOf('alertAnimation', ALERT_ANIMATION_CHOICES, alertAnimationPreviewOf));
+        const {group: badge} = groupOf('Closed notch', 'What the resting notch shows for unread notifications.');
+        badge.add_child(this._choiceRowOf('closedBadge', CLOSED_BADGE_CHOICES, closedBadgePreviewOf));
+        return [
+            [animation, badge],
+            [
+                this._settingSwitchRowOf('alerts', 'Notification pop-ups', 'Off: GNOME banners return.'),
+                this._settingSwitchRowOf('alertIcons', 'App icons', 'On pop-ups and in the lists.'),
+            ],
+            [
+                this._settingSwitchRowOf('alertDynamic', 'Dynamic pop-ups', 'Pop-ups grow to fit the whole message.'),
+            ],
+        ];
     }
 
     _settingSwitchRowOf(key, title, hint) {
         return this._switchRowOf(title, hint, () => this._settings.get(key), isOn => this._settings.set(key, isOn));
     }
 
+    // A group with an on/off switch at its right instead of pictures to pick from.
     _switchRowOf(title, hint, isOn, setOn) {
         const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
-        texts.add_child(new St.Label({style_class: 'notch-cc-tile-title', text: title}));
-        texts.add_child(new St.Label({style_class: 'notch-cc-tile-subtitle', text: hint}));
+        texts.add_child(new St.Label({style_class: 'notch-pref-title', text: title}));
+        texts.add_child(wrappedLabelOf('notch-pref-about', hint));
         const content = new St.BoxLayout({style_class: 'notch-custom-switch-content', x_expand: true});
         content.add_child(texts);
         content.add_child(this._switchOf(isOn));
-        const row = new St.Button({style_class: 'notch-custom-switch-row', accessible_name: title, can_focus: true, x_expand: true, child: content});
+        const row = new St.Button({style_class: 'notch-pref-group notch-pref-switch-row', accessible_name: title, can_focus: true, x_expand: true, child: content});
         row.connect('clicked', () => setOn(!isOn()));
         return row;
     }
 
-    // Drifting dots beside the title show the chosen amount and speed; they move only while the page is shown.
+    // Dots of the chosen size and colour show how the particles look; they drift behind the music card.
     _buildParticles() {
-        const {section, titleRow} = sectionOf('PARTICLES');
-        const preview = new ParticleField();
-        preview.set({x_expand: false, y_expand: false, y_align: Clutter.ActorAlign.CENTER, width: PARTICLE_PREVIEW_WIDTH, height: PARTICLE_PREVIEW_HEIGHT, visible: true});
-        preview.start();
-        titleRow.add_child(preview);
-        this._syncers.push(this._lookSyncerOf(preview, () => ({
-            amount: this._settings.get('particleAmount'),
-            speed: this._settings.get('particleSpeed'),
-        })));
+        const {group: section, titleRow} = groupOf('Particles', 'Behind the music card.');
         titleRow.add_child(this._headerSwitchOf('particles', 'Particles'));
-        section.add_child(captionOf('Amount'));
-        section.add_child(this._choiceRowOf('particleAmount', PARTICLE_AMOUNT_CHOICES));
-        section.add_child(captionOf('Speed'));
-        section.add_child(this._choiceRowOf('particleSpeed', SPEED_CHOICES));
+        section.add_child(captionOf('Size'));
+        section.add_child(this._choiceRowOf('particleSize', PARTICLE_SIZE_CHOICES, size => particlesPreviewOf(size)));
+        section.add_child(captionOf('Colour'));
+        section.add_child(this._choiceRowOf('particleColor', PARTICLE_COLOR_CHOICES, color => this._particleColorPreviewOf(color)));
         return section;
     }
 
+    _particleColorPreviewOf(color) {
+        const colorOf = () => ({cover: SAMPLE_PARTICLE_COLOR, accent: ACCENT_COLORS[this._settings.get('accent')], white: WHITE_PARTICLE_COLOR})[color];
+        const canvas = particlesPreviewOf('medium', colorOf);
+        this._syncers.push(() => {
+            for (const dot of canvas.get_children())
+                dot.style = `background-color: ${colorOf()};`;
+        });
+        return canvas;
+    }
+
     // A live equaliser beside the title shows the chosen design, size and speed.
-    _buildEqualizer() {
-        const {section, titleRow} = sectionOf('PILL EQUALISER');
+    _buildVisualizer() {
+        const {group: section, titleRow} = groupOf('Visualizer', 'Beside the artwork on the pill.');
         const preview = new PillEqualizer();
         preview.add_style_class_name('notch-custom-preview');
         preview.setPlaying(true);
@@ -344,12 +687,16 @@ export const CustomiseView = GObject.registerClass({
             speed: this._settings.get('equalizerSpeed'),
         })));
         titleRow.add_child(this._headerSwitchOf('equalizer', 'Pill equaliser'));
-        section.add_child(captionOf('Design'));
-        section.add_child(this._choiceRowOf('equalizerStyle', EQUALIZER_STYLE_CHOICES, equalizerGlyphOf));
+        section.add_child(this._choiceRowOf('equalizerStyle', EQUALIZER_STYLE_CHOICES, equalizerPreviewOf));
+        return section;
+    }
+
+    _buildEqualizerMotion() {
+        const {group: section} = groupOf('Visualizer motion', 'Size and speed of the bars.');
         section.add_child(captionOf('Size'));
-        section.add_child(this._choiceRowOf('equalizerSize', SIZE_CHOICES));
+        section.add_child(this._choiceRowOf('equalizerSize', SIZE_CHOICES, equalizerSizePreviewOf));
         section.add_child(captionOf('Speed'));
-        section.add_child(this._choiceRowOf('equalizerSpeed', SPEED_CHOICES));
+        section.add_child(this._choiceRowOf('equalizerSpeed', SPEED_CHOICES, speedPreviewOf));
         return section;
     }
 
@@ -378,16 +725,15 @@ export const CustomiseView = GObject.registerClass({
         return button;
     }
 
-    // With a glyph maker, each choice shows a small picture instead of its name.
-    _choiceRowOf(key, choices, glyphOf = null) {
-        const row = new St.BoxLayout({style_class: 'notch-cc-modes'});
+    // Each choice is a picture in a rounded frame with its name under it; the picked one wears an accent ring.
+    _choiceRowOf(key, choices, pictureOf) {
+        const row = new St.BoxLayout({style_class: 'notch-pref-choices'});
         row.layout_manager.homogeneous = true;
         for (const [value, label] of choices) {
-            const button = new St.Button({style_class: 'notch-cc-mode notch-custom-choice', accessible_name: label, can_focus: true, x_expand: true});
-            if (glyphOf)
-                button.child = glyphOf(value);
-            else
-                button.label = label;
+            const content = new St.BoxLayout({...VERTICAL, x_expand: true});
+            content.add_child(new St.Bin({style_class: 'notch-pref-frame', x_expand: true, x_align: Clutter.ActorAlign.FILL, child: pictureOf(value)}));
+            content.add_child(new St.Label({style_class: 'notch-pref-label', text: label, x_align: Clutter.ActorAlign.CENTER}));
+            const button = new St.Button({style_class: 'notch-pref-choice', accessible_name: label, can_focus: true, x_expand: true, child: content});
             button.connect('clicked', () => this._settings.set(key, value));
             this._syncers.push(() => {
                 button.checked = this._settings.get(key) === value;

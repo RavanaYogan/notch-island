@@ -1,3 +1,4 @@
+import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -25,6 +26,7 @@ import {FileShelf, readDraggedUris} from './shelf.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
 import {TimerClock, TimerView, clockTextOf} from './timer.js';
 import {TransferWatch} from './transfers.js';
+import {UpdateChecker} from './updates.js';
 
 const EQUALIZER_GAP = 10;
 const PILL_PADDING = 16;
@@ -33,7 +35,18 @@ const PILL_EDGE_INSET = 10;
 const MEDIA_PANEL_WIDTH = 500;
 const ALERT_WIDTH = 420;
 const ALERT_HEIGHT = 60;
+const ALERT_DYNAMIC_WIDTH = 460;
+const ALERT_DYNAMIC_TEXT_WIDTH = 380;
+const ALERT_DYNAMIC_MAX_CHARACTERS = 220;
+const ALERT_ENTRANCE_MS = 420;
+const ALERT_ENTRANCE_OFFSET = 16;
+const ALERT_POP_START_SCALE = 0.82;
 const RESIZE_MS = 260;
+// The flared top corners' radius, as on the Windows version: small on the resting pill, larger when it opens.
+const COMPACT_EAR = 8;
+// The island shape floats this far under the screen's top edge.
+const ISLAND_GAP = 8;
+const OPEN_EAR = 14;
 const FADE_MS = 160;
 const EXPAND_DELAY_MS = 150;
 const COLLAPSE_DELAY_MS = 350;
@@ -73,11 +86,13 @@ const TRANSFER_BAR_WIDTH = 80;
 const DROP_MARGIN = 40;
 const PAUSED_CHIP_OPACITY = 140;
 const TIMER_ICON = 'alarm-symbolic';
+const UPDATE_ICON = 'software-update-available-symbolic';
+const UPDATE_ALERT_SECONDS = 8;
 const TRANSFER_ICON = 'folder-download-symbolic';
 const BATTERY_ICON = 'battery-symbolic';
 const TIMER_SOUND = 'alarm-clock-elapsed';
 const TIMER_COLORS = {timer: '#ff9f0a', stopwatch: '#64d2ff', focus: '#ff453a', break: '#30d158'};
-const MEDIA_SETTINGS = ['lyrics', 'particles', 'particleAmount', 'particleSpeed', 'equalizer', 'equalizerStyle', 'equalizerSize', 'equalizerSpeed'];
+const MEDIA_SETTINGS = ['progressStyle', 'mediaBackdrop', 'lyrics', 'particles', 'particleSize', 'particleColor', 'accent', 'equalizer', 'equalizerStyle', 'equalizerSize', 'equalizerSpeed'];
 const MARKUP_ENTITIES = {'&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&'};
 
 function stateOf(status) {
@@ -115,6 +130,46 @@ function percentColorOf(percent) {
 
 function usageLabelOf(limit) {
     return limit.label ?? USAGE_LABELS[limit.kind] ?? limit.kind.replace(/_/g, ' ');
+}
+
+const GAUGE_SIZE = 64;
+const GAUGE_LINE_WIDTH = 6;
+
+// A usage ring: the arc fills clockwise from the top in the level's colour over a faint track, with the percentage in
+// the middle, the limit's name under it and, under that, when it renews.
+function usageGaugeOf(label, percent, resetText) {
+    const [red, green, blue] = [1, 3, 5].map(offset => Number.parseInt(percentColorOf(percent).slice(offset, offset + 2), 16) / 255);
+    const ring = new St.DrawingArea({width: GAUGE_SIZE, height: GAUGE_SIZE});
+    ring.connect('repaint', area => {
+        const cr = area.get_context();
+        const [width, height] = area.get_surface_size();
+        const radius = (Math.min(width, height) - GAUGE_LINE_WIDTH) / 2;
+        cr.setLineWidth(GAUGE_LINE_WIDTH);
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.setSourceRGBA(0.557, 0.557, 0.576, 0.3);
+        cr.arc(width / 2, height / 2, radius, 0, 2 * Math.PI);
+        cr.stroke();
+        if (percent > 0) {
+            cr.setSourceRGBA(red, green, blue, 1);
+            cr.arc(width / 2, height / 2, radius, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * Math.min(percent, 100) / 100);
+            cr.stroke();
+        }
+        cr.$dispose();
+    });
+    const face = new St.Widget({layout_manager: new Clutter.BinLayout(), x_align: Clutter.ActorAlign.CENTER});
+    face.add_child(ring);
+    face.add_child(new St.Label({
+        style_class: 'notch-gauge-value',
+        text: `${percent}%`,
+        x_align: Clutter.ActorAlign.CENTER,
+        y_align: Clutter.ActorAlign.CENTER,
+    }));
+    const gauge = new St.BoxLayout({style_class: 'notch-gauge', ...VERTICAL, x_expand: true});
+    gauge.add_child(face);
+    gauge.add_child(new St.Label({style_class: 'notch-stat-name notch-gauge-name', text: label, x_align: Clutter.ActorAlign.CENTER}));
+    if (resetText)
+        gauge.add_child(new St.Label({style_class: 'notch-reset', text: resetText, x_align: Clutter.ActorAlign.CENTER}));
+    return gauge;
 }
 
 function resetTimeOf(limit) {
@@ -205,7 +260,7 @@ function dotOf(state) {
 const NotchIsland = GObject.registerClass({
     Signals: {'expanded': {}, 'clear-notifications': {}},
 }, class NotchIsland extends St.Widget {
-    _init(settings) {
+    _init(settings, updates, versionText) {
         super._init({
             style_class: 'notch-island',
             reactive: true,
@@ -214,6 +269,11 @@ const NotchIsland = GObject.registerClass({
             layout_manager: new Clutter.BinLayout(),
         });
         this._settings = settings;
+        this._updates = updates;
+        this._versionText = versionText;
+        this._unreadCount = 0;
+        this._newestUnread = null;
+        this._isAlertDynamic = false;
         this._sessions = [];
         this._mode = 'compact';
         this._hasAlert = false;
@@ -238,6 +298,8 @@ const NotchIsland = GObject.registerClass({
         this._isDragOver = false;
         this._isDropOpen = false;
         this._viewButtonBeforeDrop = null;
+        // Set by the extension once the notch is on the stage: the flared corners beside it.
+        this.ears = null;
 
         this._buildCompact();
         this._buildAlert();
@@ -252,6 +314,8 @@ const NotchIsland = GObject.registerClass({
         this._settings.connectObject('changed', (_settings, key) => this._onSettingChanged(key), this);
         this._syncPanelStyle();
         this._applyMediaFeatures();
+        if (this.isIsland)
+            this.add_style_class_name('notch-shape-island');
 
         this._wallClock = new GnomeDesktop.WallClock({time_only: true});
         this._clockChangedId = this._wallClock.connect('notify::clock', () => this._updateClock());
@@ -265,7 +329,7 @@ const NotchIsland = GObject.registerClass({
         const [width, height] = this._sizeOf(this._mode);
         const monitor = Main.layoutManager.primaryMonitor;
         this.remove_all_transitions();
-        this.set_position(monitor.x + Math.round((monitor.width - width) / 2), monitor.y);
+        this.set_position(monitor.x + Math.round((monitor.width - width) / 2), monitor.y + this._topGap());
         this.set_size(width, height);
         this._boxOf(this._mode).opacity = 255;
     }
@@ -301,13 +365,16 @@ const NotchIsland = GObject.registerClass({
         return this._mode === 'expanded';
     }
 
-    showAlert({gicon, color, title, detail, seconds}) {
+    showAlert({gicon, color, title, detail, seconds, isNotification = false}) {
         this._hasActivity = false;
         this._clearTimeout('_activityTimeoutId');
+        this._isAlertDynamic = isNotification && this._settings.get('alertDynamic');
         this._alertIcon.gicon = gicon;
         this._alertIcon.style = color ? `color: ${color};` : null;
+        this._alertIcon.visible = !isNotification || this._settings.get('alertIcons');
         this._alertTitle.text = title;
-        this._alertDetail.text = detail;
+        this._alertDetail.text = this._isAlertDynamic ? detail.slice(0, ALERT_DYNAMIC_MAX_CHARACTERS) : detail;
+        this._fitAlertToContent();
         this._hasAlert = true;
         this._clearTimeout('_alertTimeoutId');
         this._alertTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, seconds, () => {
@@ -317,8 +384,47 @@ const NotchIsland = GObject.registerClass({
                 this._setMode(this._restingMode());
             return GLib.SOURCE_REMOVE;
         });
+        const wasAlert = this._mode === 'alert';
         if (this._mode !== 'expanded')
             this._setMode('alert');
+        if (wasAlert)
+            this._resize();
+        if (this._mode === 'alert')
+            this._playAlertEntrance();
+    }
+
+    // A dynamic alert wraps its message over a few lines in a wider box; a plain one keeps a single short line.
+    _fitAlertToContent() {
+        const detailText = this._alertDetail.clutter_text;
+        detailText.line_wrap = this._isAlertDynamic;
+        detailText.ellipsize = this._isAlertDynamic ? Pango.EllipsizeMode.NONE : Pango.EllipsizeMode.END;
+        this._alertBox.width = this._isAlertDynamic ? ALERT_DYNAMIC_WIDTH : -1;
+        const textStyle = this._isAlertDynamic ? `max-width: ${ALERT_DYNAMIC_TEXT_WIDTH}px;` : null;
+        this._alertTitle.style = textStyle;
+        this._alertDetail.style = textStyle;
+    }
+
+    // How a pop-up arrives: it settles into place from above, from a smaller size, or with a bounce.
+    _playAlertEntrance() {
+        const animation = this._settings.get('alertAnimation');
+        const box = this._alertBox;
+        box.remove_all_transitions();
+        box.set_pivot_point(0.5, 0.5);
+        box.set({translation_y: 0, scale_x: 1, scale_y: 1});
+        if (animation === 'smooth')
+            return;
+        if (animation === 'pop')
+            box.set({scale_x: ALERT_POP_START_SCALE, scale_y: ALERT_POP_START_SCALE});
+        else
+            box.translation_y = -ALERT_ENTRANCE_OFFSET;
+        box.ease({
+            translation_y: 0,
+            scale_x: 1,
+            scale_y: 1,
+            delay: RESIZE_MS / 2,
+            duration: ALERT_ENTRANCE_MS,
+            mode: {slide: Clutter.AnimationMode.EASE_OUT_CUBIC, pop: Clutter.AnimationMode.EASE_OUT_BACK, bounce: Clutter.AnimationMode.EASE_OUT_BOUNCE}[animation],
+        });
     }
 
     // A short live activity in the closed pill: it widens a little, the icon pops in, and it goes back after a
@@ -386,28 +492,6 @@ const NotchIsland = GObject.registerClass({
         const color = reading.isPluggedIn ? STATE_COLORS.idle : isLow ? CRITICAL_COLOR : null;
         this._setBarLevel(this._batteryBar, reading.percent, color);
         this._batteryTime.text = batteryTimeTextOf(reading);
-    }
-
-    setBluetoothDevices(devices) {
-        this._devicesBox.destroy_all_children();
-        this._devicesBox.visible = devices.length > 0;
-        for (const device of devices) {
-            const row = new St.BoxLayout({style_class: 'notch-row'});
-            row.add_child(new St.Icon({
-                style_class: 'notch-device-icon',
-                gicon: Gio.ThemedIcon.new_with_default_fallbacks(device.iconName),
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
-            row.add_child(new St.Label({style_class: 'notch-device-name', text: device.name, x_expand: true, y_align: Clutter.ActorAlign.CENTER}));
-            row.add_child(new St.Label({
-                style_class: 'notch-stat-value',
-                text: device.battery !== null ? `${device.battery}%` : 'connected',
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
-            this._devicesBox.add_child(row);
-        }
-        if (this._mode === 'expanded')
-            this._resize();
     }
 
     setTransfers(transfers) {
@@ -563,9 +647,22 @@ const NotchIsland = GObject.registerClass({
         this._onHoverChanged();
     }
 
+    // The resting notch shows the unread count, the newest unread app's icon, or nothing, as chosen.
+    _syncClosedBadge() {
+        const badge = this._settings.get('closedBadge');
+        const hasUnread = this._unreadCount > 0;
+        this._unreadBadge.visible = hasUnread && badge === 'number';
+        this._unreadBadge.text = this._unreadCount > 99 ? '99+' : String(this._unreadCount);
+        this._unreadIcon.visible = hasUnread && badge === 'icon' && this._newestUnread !== null;
+        if (this._newestUnread)
+            this._unreadIcon.gicon = iconOf(this._newestUnread);
+        this._resizeIfCompact();
+    }
+
     setNotifications(notifications, unreadCount) {
-        this._unreadBadge.visible = unreadCount > 0;
-        this._unreadBadge.text = unreadCount > 99 ? '99+' : String(unreadCount);
+        this._unreadCount = unreadCount;
+        this._newestUnread = notifications.find(notification => !notification.acknowledged) ?? notifications[0] ?? null;
+        this._syncClosedBadge();
         this._clearButton.visible = notifications.length > 0;
         this._notificationsBox.destroy_all_children();
         if (notifications.length === 0)
@@ -584,13 +681,15 @@ const NotchIsland = GObject.registerClass({
     }
 
     notificationRowOf(notification) {
-        const row = new St.BoxLayout({style_class: 'notch-notification'});
+        const row = new St.BoxLayout({style_class: 'notch-notification', reactive: true, track_hover: true});
         const content = new St.BoxLayout({style_class: 'notch-notification-content', x_expand: true});
-        content.add_child(new St.Icon({
-            style_class: 'notch-notification-icon',
-            gicon: iconOf(notification),
-            y_align: Clutter.ActorAlign.CENTER,
-        }));
+        if (this._settings.get('alertIcons')) {
+            content.add_child(new St.Icon({
+                style_class: 'notch-notification-icon',
+                gicon: iconOf(notification),
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+        }
         const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         const titleLine = new St.BoxLayout({style_class: 'notch-notification-title-line'});
         titleLine.add_child(new St.Label({
@@ -645,9 +744,11 @@ const NotchIsland = GObject.registerClass({
         this._summaryDot.visible = false;
         this._compactTime = new St.Label({style_class: 'notch-time', y_align: Clutter.ActorAlign.CENTER});
         this._unreadBadge = new St.Label({style_class: 'notch-badge', y_align: Clutter.ActorAlign.CENTER, visible: false});
+        this._unreadIcon = new St.Icon({style_class: 'notch-unread-icon', icon_size: 14, y_align: Clutter.ActorAlign.CENTER, visible: false});
         this._compactBox.add_child(this._summaryDot);
         this._compactBox.add_child(this._compactTime);
         this._compactBox.add_child(this._unreadBadge);
+        this._compactBox.add_child(this._unreadIcon);
         this.add_child(this._compactBox);
     }
 
@@ -770,8 +871,6 @@ const NotchIsland = GObject.registerClass({
         this._batteryBar.row.visible = false;
         this._networkLabel = new St.Label({style_class: 'notch-network'});
         side.add_child(this._networkLabel);
-        this._devicesBox = new St.BoxLayout({style_class: 'notch-devices', ...VERTICAL, visible: false});
-        side.add_child(this._devicesBox);
         this._transfersSeparator = new St.Widget({style_class: 'notch-separator', x_expand: true, visible: false});
         side.add_child(this._transfersSeparator);
         this._transfersTitle = new St.Label({style_class: 'notch-section-title', text: 'TRANSFERS', visible: false});
@@ -815,7 +914,7 @@ const NotchIsland = GObject.registerClass({
             title: `${count === 1 ? 'File' : `${count} files`} copied, paste anywhere`,
             seconds: SHELF_ACTIVITY_SECONDS,
         }));
-        this._customiseView = new CustomiseView(this._settings);
+        this._customiseView = new CustomiseView(this._settings, this._updates, this._versionText);
         this._customiseButton = viewButtonOf('Customise');
         // The media card, timer, shelf and settings each fill the panel, so opening one closes the others.
         this._views = new Map([
@@ -1016,16 +1115,13 @@ const NotchIsland = GObject.registerClass({
                 text: this._isFetchingUsage ? 'Checking usage...' : 'No usage reading yet',
             }));
         }
-        // Each limit is a bar row with its reset time on a small line of its own under the percentage.
-        for (const limit of limits) {
-            const label = usageLabelOf(limit);
-            const limitBox = new St.BoxLayout({style_class: 'notch-usage-limit', ...VERTICAL});
-            this._usageBox.add_child(limitBox);
-            this._setBar(this._buildBarRow(limitBox, label), currentPercentOf(limit));
-            const resetText = this._resetTextOf(limit);
-            if (resetText)
-                limitBox.add_child(new St.Label({style_class: 'notch-reset', text: resetText, x_align: Clutter.ActorAlign.END}));
-        }
+        // The session and weekly limits are rings side by side, each with its renewal time or date under it.
+        const gauges = new St.BoxLayout({style_class: 'notch-gauges', x_expand: true});
+        gauges.layout_manager.homogeneous = true;
+        for (const limit of limits)
+            gauges.add_child(usageGaugeOf(usageLabelOf(limit), currentPercentOf(limit), this._resetTextOf(limit)));
+        if (limits.length > 0)
+            this._usageBox.add_child(gauges);
         if (this._mode === 'expanded')
             this._resize();
     }
@@ -1084,21 +1180,21 @@ const NotchIsland = GObject.registerClass({
             : updatedAt ? `updated ${GLib.DateTime.new_from_unix_local(updatedAt).format(timeFormat)}` : '';
     }
 
+    // When the limit renews, without the word reset: the session shows only its time, the weekly limit only its date.
     _resetTextOf(limit) {
         if (limit.idle)
             return 'starts with your next message';
+        const isWeekly = limit.kind === 'seven_day';
         // The CLI's own reset text ends in a time zone, such as "(Asia/Calcutta)", that only takes room.
-        if (limit.reset_text)
-            return `resets ${limit.reset_text.replace(/\s*\([^)]*\)\s*$/, '')}`;
+        if (limit.reset_text) {
+            const text = limit.reset_text.replace(/\s*\([^)]*\)\s*$/, '').replace(/^resets\s+/i, '');
+            return isWeekly ? text.replace(/\s*(?:,|\bat\b)\s*\d{1,2}(?::\d{2})?\s*[ap]m?$/i, '') : text;
+        }
         const resetTime = resetTimeOf(limit);
-        if (!resetTime)
+        if (!resetTime || resetTime.compare(GLib.DateTime.new_now_local()) <= 0)
             return '';
-        const now = GLib.DateTime.new_now_local();
-        if (resetTime.compare(now) <= 0)
-            return 'reset';
         const timeFormat = this._interfaceSettings.get_string('clock-format') === '24h' ? '%H:%M' : '%-l:%M %p';
-        const isToday = resetTime.get_year() === now.get_year() && resetTime.get_day_of_year() === now.get_day_of_year();
-        return `resets ${resetTime.format(isToday ? timeFormat : `%a ${timeFormat}`)}`;
+        return resetTime.format(isWeekly ? '%-d %b' : timeFormat);
     }
 
     _updateStats() {
@@ -1152,12 +1248,37 @@ const NotchIsland = GObject.registerClass({
         if (mode === 'compact')
             return [this._pillWidth(), panelHeight];
         if (mode === 'alert')
-            return [ALERT_WIDTH, Math.max(ALERT_HEIGHT, panelHeight)];
+            return this._alertSize(panelHeight);
         if (mode === 'activity')
             return [Math.max(ACTIVITY_WIDTH, this._pillWidth()), panelHeight];
         const panelWidth = this._panelWidth();
         const [, naturalHeight] = this._expandedBox.get_preferred_height(panelWidth);
         return [panelWidth, Math.ceil(naturalHeight)];
+    }
+
+    get isIsland() {
+        return this._settings.get('shape') === 'island';
+    }
+
+    _topGap() {
+        return this.isIsland ? ISLAND_GAP : 0;
+    }
+
+    // The island has rounded corners on every side and no flared corners beside it.
+    _syncShape() {
+        if (this.isIsland)
+            this.add_style_class_name('notch-shape-island');
+        else
+            this.remove_style_class_name('notch-shape-island');
+        this.ears?.sync();
+        this._resize();
+    }
+
+    _alertSize(panelHeight) {
+        if (!this._isAlertDynamic)
+            return [ALERT_WIDTH, Math.max(ALERT_HEIGHT, panelHeight)];
+        const [, naturalHeight] = this._alertBox.get_preferred_height(ALERT_DYNAMIC_WIDTH);
+        return [ALERT_DYNAMIC_WIDTH, Math.max(ALERT_HEIGHT, panelHeight, Math.ceil(naturalHeight))];
     }
 
     _panelWidth() {
@@ -1183,6 +1304,8 @@ const NotchIsland = GObject.registerClass({
     _onSettingChanged(key) {
         if (key === 'panelStyle') {
             this._syncPanelStyle();
+        } else if (key === 'shape') {
+            this._syncShape();
         } else if (key === 'pillSize') {
             this._resizeIfCompact();
         } else if (key === 'panelWidth') {
@@ -1193,6 +1316,8 @@ const NotchIsland = GObject.registerClass({
             this._syncAiSections();
             this.setSessions(this._sessions);
             this._refreshUsageIfStale();
+        } else if (key === 'closedBadge') {
+            this._syncClosedBadge();
         } else if (MEDIA_SETTINGS.includes(key)) {
             this._applyMediaFeatures();
         }
@@ -1204,7 +1329,8 @@ const NotchIsland = GObject.registerClass({
             particles: this._settings.get('particles'),
             equalizer: this._settings.get('equalizer'),
         });
-        this._mediaView.particles.setLook({amount: this._settings.get('particleAmount'), speed: this._settings.get('particleSpeed')});
+        this._mediaView.setLook({progressStyle: this._settings.get('progressStyle'), backdrop: this._settings.get('mediaBackdrop')});
+        this._mediaView.particles.setLook({size: this._settings.get('particleSize'), color: this._settings.get('particleColor'), accent: this._settings.get('accent')});
         this._mediaView.setEqualizerLook({
             style: this._settings.get('equalizerStyle'),
             size: this._settings.get('equalizerSize'),
@@ -1219,6 +1345,7 @@ const NotchIsland = GObject.registerClass({
         for (const boxMode of ['compact', 'alert', 'activity', 'expanded']) {
             const box = this._boxOf(boxMode);
             box.remove_all_transitions();
+            box.set({translation_y: 0, scale_x: 1, scale_y: 1});
             box.visible = boxMode === mode;
         }
         this._boxOf(mode).opacity = 0;
@@ -1227,6 +1354,7 @@ const NotchIsland = GObject.registerClass({
             this.remove_style_class_name('notch-open');
         else
             this.add_style_class_name('notch-open');
+        this.ears?.setRadius(mode === 'compact' || mode === 'activity' ? COMPACT_EAR : OPEN_EAR);
         if (mode === 'expanded') {
             this._calendar.setDate(new Date());
             this._cliPath = findCliPath();
@@ -1251,7 +1379,7 @@ const NotchIsland = GObject.registerClass({
         const shownBox = this._boxOf(this._mode);
         this.ease({
             x: monitor.x + Math.round((monitor.width - width) / 2),
-            y: monitor.y,
+            y: monitor.y + this._topGap(),
             width,
             height,
             duration: RESIZE_MS,
@@ -1319,14 +1447,110 @@ const NotchIsland = GObject.registerClass({
     }
 });
 
+// The notch's flared top corners, as on the Windows version: on each side a concave curve joins the notch to the
+// screen's top edge. They sit beside the notch, outside its clip, and follow its place, colour and visibility.
+class NotchEars {
+    constructor(notch) {
+        this._notch = notch;
+        this._radius = COMPACT_EAR;
+        this._left = this._earOf(true);
+        this._right = this._earOf(false);
+        const parent = notch.get_parent();
+        for (const ear of [this._left, this._right]) {
+            parent.insert_child_above(ear, notch);
+            notch.bind_property('opacity', ear, 'opacity', GObject.BindingFlags.SYNC_CREATE);
+        }
+        notch.connectObject(
+            'notify::x', () => this._place(),
+            'notify::y', () => this._place(),
+            'notify::width', () => this._place(),
+            'notify::visible', () => this.sync(),
+            'style-changed', () => this._repaint(),
+            this);
+        this.sync();
+        this._place();
+    }
+
+    // Shown with the notch, but not on the island shape, which floats clear of the edge.
+    sync() {
+        const isShown = this._notch.visible && !this._notch.isIsland;
+        this._left.visible = isShown;
+        this._right.visible = isShown;
+    }
+
+    setRadius(radius) {
+        if (radius === this._radius)
+            return;
+        this._radius = radius;
+        for (const ear of [this._left, this._right])
+            ear.set_size(radius, radius);
+        this._place();
+    }
+
+    _earOf(isLeft) {
+        const ear = new St.DrawingArea({width: this._radius, height: this._radius});
+        ear.connect('repaint', area => this._paint(area, isLeft));
+        return ear;
+    }
+
+    // The ear is a square with a quarter circle cut out of its outer lower corner.
+    _paint(area, isLeft) {
+        const cr = area.get_context();
+        const [size] = area.get_surface_size();
+        const color = this._colorOf(isLeft);
+        cr.setSourceRGBA(color.red / 255, color.green / 255, color.blue / 255, color.alpha / 255);
+        if (isLeft) {
+            cr.moveTo(0, 0);
+            cr.lineTo(size, 0);
+            cr.lineTo(size, size);
+            cr.arcNegative(0, size, size, 0, -Math.PI / 2);
+        } else {
+            cr.moveTo(0, size);
+            cr.lineTo(0, 0);
+            cr.lineTo(size, 0);
+            cr.arcNegative(size, size, size, -Math.PI / 2, -Math.PI);
+        }
+        cr.fill();
+        cr.$dispose();
+    }
+
+    // The notch's own colour; over a gradient, the end nearest the ear.
+    _colorOf(isLeft) {
+        const node = this._notch.get_theme_node();
+        const [type, start, end] = node.get_background_gradient();
+        if (type !== St.GradientType.NONE)
+            return isLeft ? start : end;
+        return node.get_background_color();
+    }
+
+    _repaint() {
+        this._left.queue_repaint();
+        this._right.queue_repaint();
+    }
+
+    _place() {
+        const {x, y, width} = this._notch;
+        this._left.set_position(Math.round(x) - this._radius, Math.round(y));
+        this._right.set_position(Math.round(x + width), Math.round(y));
+    }
+
+    destroy() {
+        this._notch.disconnectObject(this);
+        this._left.destroy();
+        this._right.destroy();
+    }
+}
+
 export default class NotchIslandExtension extends Extension {
     enable() {
         this._lastStatusById = new Map();
         this._settings = new NotchSettings();
         this._accentStyle = new AccentStyle(this._settings, `${this.path}/stylesheet.css`);
-        this._notch = new NotchIsland(this._settings);
+        this._updates = new UpdateChecker(this._settings, this.metadata['version-name'], version => this._onUpdateAvailable(version));
+        this._notch = new NotchIsland(this._settings, this._updates, this.metadata['version-name']);
         Main.layoutManager.addChrome(this._notch, {trackFullscreen: true});
         this._notch.placeNow();
+        this._notch.ears = new NotchEars(this._notch);
 
         this._dateMenu = Main.panel.statusArea.dateMenu;
         this._dateMenu.container.opacity = 0;
@@ -1357,6 +1581,8 @@ export default class NotchIslandExtension extends Extension {
         this._settings.connectObject('changed', (_settings, key) => {
             if (key === 'alerts')
                 this._syncBanners();
+            else if (key === 'alertIcons')
+                this._syncNotifications();
         }, this);
 
         this._notificationCentre = new NotificationCentre(notification => this._notch.notificationRowOf(notification),
@@ -1374,7 +1600,6 @@ export default class NotchIslandExtension extends Extension {
         this._lastBattery = null;
         this._batteryWatch = new BatteryWatch(reading => this._onBatteryChanged(reading));
         this._bluetoothWatch = new BluetoothWatch({
-            onChanged: () => this._notch.setBluetoothDevices(this._bluetoothWatch?.connectedDevices ?? []),
             onConnected: device => this._onBluetoothConnected(device),
         });
         this._bluetoothQuietUntil = GLib.get_monotonic_time() + BLUETOOTH_QUIET_SECONDS * 1e6;
@@ -1503,13 +1728,29 @@ export default class NotchIslandExtension extends Extension {
         Main.panel.disconnect(this._panelHeightId);
         this._dateMenu.container.opacity = 255;
         this._dateMenu = null;
+        this._notch.ears.destroy();
+        this._notch.ears = null;
         Main.layoutManager.removeChrome(this._notch);
         this._notch.destroy();
         this._notch = null;
         this._accentStyle.destroy();
         this._accentStyle = null;
+        this._updates.destroy();
+        this._updates = null;
         this._settings = null;
         this._lastStatusById = null;
+    }
+
+    _onUpdateAvailable(version) {
+        if (!this._settings.get('checkUpdates'))
+            return;
+        this._notch.showAlert({
+            gicon: Gio.ThemedIcon.new(UPDATE_ICON),
+            color: STATE_COLORS.busy,
+            title: `Update ${version} available`,
+            detail: 'Get it in Customise, General',
+            seconds: UPDATE_ALERT_SECONDS,
+        });
     }
 
     _syncBanners() {
@@ -1563,6 +1804,7 @@ export default class NotchIslandExtension extends Extension {
             title,
             detail: plainTextOf(notification.body) || notification.source?.title || '',
             seconds,
+            isNotification: true,
         });
         notification.playSound();
         // GNOME drops a transient notification once its banner has shown; do the same after the island alert.

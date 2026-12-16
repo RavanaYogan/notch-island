@@ -47,7 +47,7 @@ Done by Malan Amirtha Yogan
 - **Compact pill**: shows the time, a status dot and an unread-notification badge. A running timer,
   stopwatch or Pomodoro, or else a download in progress, shows on the left of the time.
 - **Hover panel**: big clock, date, month calendar, CPU, RAM, battery (with time left or time to
-  full) and network speed, connected Bluetooth devices with their battery levels, file transfers in
+  full) and network speed, file transfers in
   progress, plus the latest notifications (click to open the app, x to dismiss, Clear for all).
 - **Live activities**: the pill widens for a moment when you plug in or unplug the charger (charging
   icon, level and percentage), when you press the volume or brightness keys (in place of GNOME's
@@ -91,15 +91,14 @@ Done by Malan Amirtha Yogan
   mute), Settings and Screenshot on the left, and Lock plus a Power dropdown (Power Off, Switch User,
   Restart, Log Out) on the right. Brightness shows only on screens with a backlight (laptops).
 - **Customise**: the gear next to the clipboard swaps the open panel for a settings screen, the way
-  the music icon swaps in the media card, with three tabs. **Look**: the accent colour (blue,
+  the music icon swaps in the media card, with five tabs. **Look**: the accent colour (blue,
   purple, pink, orange, green, red, graphite, with a tick on the chosen one), the theme from three
   icons (system, moon for dark, sun for light), the closed pill size and open panel width.
-  **Media**: particles off or few, normal or many and calm, normal or lively, and the pill equaliser
+  **Media**: progress bar look, music card background and the pill visualizer design. **Motion**: particles off or fine, medium or large in the cover's colours, the accent or white, and the visualizer's size and speed
   off or drawn as island bars in the cover's colours, bars, pixels or dots (picked from little pictures), small, medium or large, calm,
-  normal or lively, each with a live preview. **General**: a 24-hour or 12-hour clock (GNOME's own
-  clock format, so the lock screen follows) and switches for notification pop-ups (off brings
-  GNOME's own banners back), volume and brightness in the pill (off brings GNOME's pop-up back),
-  and AI status. The small undo icon beside the General tab resets
+  normal or lively, each with a live preview. **Notifications**: how a pop-up arrives (smooth, slide, pop or bounce), what the closed notch shows for unread notifications (the number, the newest app's icon or nothing), and switches for pop-ups (off brings GNOME's own banners back), app icons and dynamic pop-ups that grow to fit the whole message. **General**: a 24-hour or 12-hour clock (GNOME's own
+  clock format, so the lock screen follows), volume and brightness in the pill (off brings GNOME's pop-up back),
+  AI status, a check for updates, and the version that is running at the bottom. The small undo icon beside the General tab resets
   everything except the clock format; it turns red and needs a second click within 3 seconds. Click
   the time to go back. Settings are saved in `~/.config/notch-island/settings.json`.
 - **Light and dark**: the open panel follows the system style: black with grey buttons and white text
@@ -158,7 +157,7 @@ Then restart GNOME Shell and enable it as above.
 
 ## Update
 
-Notch Island does not update itself. To get the newest version, run the same commands for the way you
+Notch Island does not install updates itself. With **Check for updates** on (General tab), it asks GitHub about once a day whether a newer release is out and shows a short pill when there is one; the General tab also has a **Check now** button and **Get it** opens the release page. To get the newest version, run the same commands for the way you
 installed it, then restart GNOME Shell (X11: Alt+F2, type `r`, Enter; Wayland: log out and back in).
 Your settings are kept.
 
@@ -223,7 +222,8 @@ to compile. Clone it into your extensions folder and you are running the source.
 | `mediaVisuals.js` | Synced lyrics lookup, drifting particles and the pill equaliser |
 | `timer.js` | Timer, stopwatch and Pomodoro clock and its screen |
 | `shelf.js` | File shelf screen and reading dragged files |
-| `devices.js` | Battery (UPower) and Bluetooth device watchers |
+| `devices.js` | Battery (UPower) and Bluetooth connection watchers |
+| `updates.js` | Daily check of the latest GitHub release |
 | `transfers.js` | App progress signals and partial downloads |
 | `clipboard.js` | Clipboard history with tabs, search, pins and plain-text paste |
 | `controlCentre.js` | Network, Bluetooth, power modes, brightness, sound and session controls |
@@ -256,7 +256,7 @@ Build a release zip the same way the releases are made:
 
 ```sh
 gnome-extensions pack --force \
-    --extra-source=clipboard.js --extra-source=compat.js --extra-source=controlCentre.js --extra-source=customise.js \
+    --extra-source=clipboard.js --extra-source=compat.js --extra-source=progressLooks.js --extra-source=controlCentre.js --extra-source=customise.js \
     --extra-source=devices.js --extra-source=drawing.js --extra-source=mediaPlayer.js \
     --extra-source=mediaVisuals.js --extra-source=notificationCentre.js \
     --extra-source=notifications.js --extra-source=settings.js --extra-source=shelf.js \
@@ -298,9 +298,10 @@ Any player that supports MPRIS, such as Spotify, Rhythmbox, VLC, and Firefox or 
 YouTube.
 
 **Does it send any data?**
-There is no tracking. The only network request is the synced lyrics lookup on
-[lrclib.net](https://lrclib.net), made when the media card is open: the song's title, artist and length
-are sent there.
+There is no tracking. The network requests are the synced lyrics lookup on
+[lrclib.net](https://lrclib.net), made when the media card is open (the song's title, artist and length
+are sent there), and once a day a read of the public latest-release information on GitHub, which sends nothing
+about you. Turn **Check for updates** off in the General tab to stop it.
 
 **Can I drag files back out of the shelf?**
 Not yet: GNOME Shell does not let an extension start a drag into an app. Click the copy button on a

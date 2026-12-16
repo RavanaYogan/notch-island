@@ -19,6 +19,7 @@ import {NotificationCentre} from './notificationCentre.js';
 import {ControlCentre} from './controlCentre.js';
 import {AccentStyle, CustomiseView} from './customise.js';
 import {BatteryWatch, BluetoothWatch} from './devices.js';
+import {ART_HEIGHT, ART_WIDTH, audioKindOf, paintDevice} from './deviceArt.js';
 import {MediaView} from './mediaPlayer.js';
 import {NotificationFeed} from './notifications.js';
 import {NotchSettings, PANEL_WIDTHS, PILL_WIDTHS} from './settings.js';
@@ -79,6 +80,16 @@ const LEVEL_EASE_MS = 120;
 const OSD_SECONDS = 1.5;
 const POWER_ACTIVITY_SECONDS = 3;
 const DEVICE_ACTIVITY_SECONDS = 3;
+// The pop-up when headphones, earbuds or a speaker connect: the device's picture, "Connected" over its name, and its
+// battery as a ring that sweeps up to the level.
+const DEVICE_WIDTH = 400;
+const DEVICE_HEIGHT = 80;
+const DEVICE_POPUP_SECONDS = 4;
+const DEVICE_RING_SIZE = 46;
+const DEVICE_RING_LINE = 4.5;
+const DEVICE_SWEEP_MS = 1000;
+const DEVICE_LOW_PERCENT = 20;
+const DEVICE_UNKNOWN_COLOR = '#0a84ff';
 const SHELF_ACTIVITY_SECONDS = 2.5;
 const LOW_BATTERY_LEVELS = [20, 10, 5];
 const BLUETOOTH_QUIET_SECONDS = 5;
@@ -277,6 +288,12 @@ const NotchIsland = GObject.registerClass({
         this._sessions = [];
         this._mode = 'compact';
         this._hasAlert = false;
+        this._hasDevice = false;
+        this._deviceTimeoutId = 0;
+        this._deviceKind = 'headphones';
+        this._deviceLevel = null;
+        this._deviceSweep = 1;
+        this._deviceSweepTimeline = null;
         this._headerMenus = [];
         this._alertTimeoutId = 0;
         this._hoverTimeoutId = 0;
@@ -304,6 +321,7 @@ const NotchIsland = GObject.registerClass({
         this._buildCompact();
         this._buildAlert();
         this._buildActivity();
+        this._buildDevice();
         this._buildExpanded();
         this._timerClock.connectObject(
             'changed', () => this._syncLiveChip(),
@@ -365,8 +383,14 @@ const NotchIsland = GObject.registerClass({
         return this._mode === 'expanded';
     }
 
-    showAlert({gicon, color, title, detail, seconds, isNotification = false}) {
+    // An action adds a button at the right, like "Get it" on the update alert. While the pointer is over such an
+    // alert it stays as it is, so the button can be clicked, instead of the notch opening.
+    showAlert({gicon, color, title, detail, seconds, isNotification = false, action = null}) {
         this._hasActivity = false;
+        this._alertAction = action;
+        this._alertActionButton.label = action?.label ?? '';
+        this._alertActionButton.visible = action !== null;
+        this._alertDetail.visible = Boolean(detail);
         this._clearTimeout('_activityTimeoutId');
         this._isAlertDynamic = isNotification && this._settings.get('alertDynamic');
         this._alertIcon.gicon = gicon;
@@ -378,6 +402,8 @@ const NotchIsland = GObject.registerClass({
         this._hasAlert = true;
         this._clearTimeout('_alertTimeoutId');
         this._alertTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, seconds, () => {
+            if (this._alertAction && this.hover && this._mode === 'alert')
+                return GLib.SOURCE_CONTINUE;
             this._alertTimeoutId = 0;
             this._hasAlert = false;
             if (this._mode === 'alert')
@@ -398,7 +424,8 @@ const NotchIsland = GObject.registerClass({
         const detailText = this._alertDetail.clutter_text;
         detailText.line_wrap = this._isAlertDynamic;
         detailText.ellipsize = this._isAlertDynamic ? Pango.EllipsizeMode.NONE : Pango.EllipsizeMode.END;
-        this._alertBox.width = this._isAlertDynamic ? ALERT_DYNAMIC_WIDTH : -1;
+        this._alertBox.width = this._isAlertDynamic ? ALERT_DYNAMIC_WIDTH : this._alertAction ? ALERT_WIDTH : -1;
+        this._alertTexts.x_expand = this._alertAction !== null;
         const textStyle = this._isAlertDynamic ? `max-width: ${ALERT_DYNAMIC_TEXT_WIDTH}px;` : null;
         this._alertTitle.style = textStyle;
         this._alertDetail.style = textStyle;
@@ -470,6 +497,62 @@ const NotchIsland = GObject.registerClass({
         });
     }
 
+    // A Bluetooth audio device just connected: kind is 'earbuds', 'headphones' or 'speaker', battery a percentage or null.
+    showDevice({name, kind, battery, seconds = DEVICE_POPUP_SECONDS}) {
+        this._deviceKind = kind;
+        this._deviceLevel = battery;
+        this._deviceArt.queue_repaint();
+        this._deviceName.text = name;
+        const color = battery === null ? DEVICE_UNKNOWN_COLOR : battery <= DEVICE_LOW_PERCENT ? CRITICAL_COLOR : HEALTHY_COLOR;
+        this._deviceColor = color;
+        this._deviceValue.text = battery === null ? '\u2713' : String(battery);
+        this._deviceValue.style = `color: ${color};`;
+        this._hasDevice = true;
+        this._clearTimeout('_deviceTimeoutId');
+        this._deviceTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.round(seconds * 1000), () => {
+            this._deviceTimeoutId = 0;
+            this._hasDevice = false;
+            if (this._mode === 'device')
+                this._setMode(this._restingMode());
+            return GLib.SOURCE_REMOVE;
+        });
+        if (this._mode !== 'expanded' && this._mode !== 'activity')
+            this._setMode('device');
+        if (this._mode === 'device')
+            this._playDeviceEntrance();
+    }
+
+    // The picture pops in with a small turn, the words slide in, and the ring sweeps up to the battery level.
+    _playDeviceEntrance() {
+        const art = this._deviceArt;
+        art.remove_all_transitions();
+        art.set_pivot_point(0.5, 0.5);
+        art.set({scale_x: 0.3, scale_y: 0.3, rotation_angle_z: -18});
+        art.ease({scale_x: 1, scale_y: 1, rotation_angle_z: 0, delay: RESIZE_MS, duration: 620, mode: Clutter.AnimationMode.EASE_OUT_BACK});
+        const texts = this._deviceTexts;
+        texts.remove_all_transitions();
+        texts.set({translation_x: -12, opacity: 0});
+        texts.ease({translation_x: 0, opacity: 255, delay: RESIZE_MS + 100, duration: 360, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+        this._deviceValue.remove_all_transitions();
+        this._deviceValue.opacity = 0;
+        this._deviceValue.ease({opacity: 255, delay: RESIZE_MS + 500, duration: 300, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        this._deviceSweepTimeline?.stop();
+        this._deviceSweep = 0;
+        this._deviceRing.queue_repaint();
+        const timeline = new Clutter.Timeline({actor: this._deviceRing, duration: DEVICE_SWEEP_MS, delay: RESIZE_MS + 120});
+        timeline.set_progress_mode(Clutter.AnimationMode.EASE_OUT_CUBIC);
+        timeline.connect('new-frame', () => {
+            this._deviceSweep = timeline.get_progress();
+            this._deviceRing.queue_repaint();
+        });
+        timeline.connect('completed', () => {
+            this._deviceSweep = 1;
+            this._deviceRing.queue_repaint();
+        });
+        this._deviceSweepTimeline = timeline;
+        timeline.start();
+    }
+
     _popActivityIcon() {
         const icon = this._activityIcon;
         icon.remove_all_transitions();
@@ -481,6 +564,8 @@ const NotchIsland = GObject.registerClass({
     _restingMode() {
         if (this._hasActivity)
             return 'activity';
+        if (this._hasDevice)
+            return 'device';
         return this._hasAlert ? 'alert' : 'compact';
     }
 
@@ -760,13 +845,30 @@ const NotchIsland = GObject.registerClass({
             visible: false,
         });
         this._alertIcon = new St.Icon({style_class: 'notch-alert-icon', y_align: Clutter.ActorAlign.CENTER});
-        const alertTexts = new St.BoxLayout({...VERTICAL, y_align: Clutter.ActorAlign.CENTER});
+        this._alertTexts = new St.BoxLayout({...VERTICAL, y_align: Clutter.ActorAlign.CENTER});
         this._alertTitle = new St.Label({style_class: 'notch-alert-title'});
         this._alertDetail = new St.Label({style_class: 'notch-alert-detail'});
-        alertTexts.add_child(this._alertTitle);
-        alertTexts.add_child(this._alertDetail);
+        this._alertTexts.add_child(this._alertTitle);
+        this._alertTexts.add_child(this._alertDetail);
+        this._alertAction = null;
+        this._alertActionButton = new St.Button({
+            style_class: 'notch-alert-action',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._alertActionButton.connect('clicked', () => {
+            const action = this._alertAction;
+            this._alertAction = null;
+            this._clearTimeout('_alertTimeoutId');
+            this._hasAlert = false;
+            if (this._mode === 'alert')
+                this._setMode(this._restingMode());
+            action?.onClick();
+        });
         this._alertBox.add_child(this._alertIcon);
-        this._alertBox.add_child(alertTexts);
+        this._alertBox.add_child(this._alertTexts);
+        this._alertBox.add_child(this._alertActionButton);
         this.add_child(this._alertBox);
     }
 
@@ -1239,8 +1341,55 @@ const NotchIsland = GObject.registerClass({
         }
     }
 
+    _buildDevice() {
+        this._deviceBox = new St.BoxLayout({
+            style_class: 'notch-device',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._deviceArt = new St.DrawingArea({width: ART_WIDTH, height: ART_HEIGHT, y_align: Clutter.ActorAlign.CENTER});
+        this._deviceArt.connect('repaint', area => {
+            const cr = area.get_context();
+            paintDevice(cr, this._deviceKind);
+            cr.$dispose();
+        });
+        this._deviceTexts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        this._deviceTexts.add_child(new St.Label({style_class: 'notch-device-status', text: 'Connected'}));
+        this._deviceName = new St.Label({style_class: 'notch-device-name'});
+        this._deviceName.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._deviceTexts.add_child(this._deviceName);
+        this._deviceRing = new St.DrawingArea({width: DEVICE_RING_SIZE, height: DEVICE_RING_SIZE});
+        this._deviceRing.connect('repaint', area => {
+            const cr = area.get_context();
+            const [width, height] = area.get_surface_size();
+            const radius = (Math.min(width, height) - DEVICE_RING_LINE) / 2;
+            const [red, green, blue] = [1, 3, 5].map(offset => Number.parseInt((this._deviceColor ?? HEALTHY_COLOR).slice(offset, offset + 2), 16) / 255);
+            cr.setLineWidth(DEVICE_RING_LINE);
+            cr.setLineCap(Cairo.LineCap.ROUND);
+            cr.setSourceRGBA(red, green, blue, 0.31);
+            cr.arc(width / 2, height / 2, radius, 0, 2 * Math.PI);
+            cr.stroke();
+            const level = (this._deviceLevel === null ? 1 : Math.min(Math.max(this._deviceLevel, 0), 100) / 100) * this._deviceSweep;
+            if (level > 0.001) {
+                cr.setSourceRGBA(red, green, blue, 1);
+                cr.arc(width / 2, height / 2, radius, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * level);
+                cr.stroke();
+            }
+            cr.$dispose();
+        });
+        this._deviceValue = new St.Label({style_class: 'notch-device-value', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+        const gauge = new St.Widget({layout_manager: new Clutter.BinLayout(), y_align: Clutter.ActorAlign.CENTER});
+        gauge.add_child(this._deviceRing);
+        gauge.add_child(this._deviceValue);
+        this._deviceBox.add_child(this._deviceArt);
+        this._deviceBox.add_child(this._deviceTexts);
+        this._deviceBox.add_child(gauge);
+        this.add_child(this._deviceBox);
+    }
+
     _boxOf(mode) {
-        return {compact: this._compactBox, alert: this._alertBox, activity: this._activityBox, expanded: this._expandedBox}[mode];
+        return {compact: this._compactBox, alert: this._alertBox, activity: this._activityBox, device: this._deviceBox, expanded: this._expandedBox}[mode];
     }
 
     _sizeOf(mode) {
@@ -1251,6 +1400,8 @@ const NotchIsland = GObject.registerClass({
             return this._alertSize(panelHeight);
         if (mode === 'activity')
             return [Math.max(ACTIVITY_WIDTH, this._pillWidth()), panelHeight];
+        if (mode === 'device')
+            return [DEVICE_WIDTH, Math.max(DEVICE_HEIGHT, panelHeight)];
         const panelWidth = this._panelWidth();
         const [, naturalHeight] = this._expandedBox.get_preferred_height(panelWidth);
         return [panelWidth, Math.ceil(naturalHeight)];
@@ -1342,7 +1493,7 @@ const NotchIsland = GObject.registerClass({
         if (mode === this._mode)
             return;
         this._mode = mode;
-        for (const boxMode of ['compact', 'alert', 'activity', 'expanded']) {
+        for (const boxMode of ['compact', 'alert', 'activity', 'device', 'expanded']) {
             const box = this._boxOf(boxMode);
             box.remove_all_transitions();
             box.set({translation_y: 0, scale_x: 1, scale_y: 1});
@@ -1393,6 +1544,8 @@ const NotchIsland = GObject.registerClass({
         const delay = this.hover ? EXPAND_DELAY_MS : COLLAPSE_DELAY_MS;
         this._hoverTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
             this._hoverTimeoutId = 0;
+            if (this.hover && this._alertAction && this._mode === 'alert' && !this._isDropOpen)
+                return GLib.SOURCE_REMOVE;
             if (this.hover || this._isDropOpen || this._headerMenus.some(menu => menu.isOpen))
                 this._setMode('expanded');
             else
@@ -1431,6 +1584,9 @@ const NotchIsland = GObject.registerClass({
     }
 
     _onDestroy() {
+        this._clearTimeout('_deviceTimeoutId');
+        this._deviceSweepTimeline?.stop();
+        this._deviceSweepTimeline = null;
         this._interfaceSettings.disconnectObject(this);
         this._settings.disconnectObject(this);
         this._usageCancellable.cancel();
@@ -1688,6 +1844,12 @@ export default class NotchIslandExtension extends Extension {
     _onBluetoothConnected(device) {
         if (GLib.get_monotonic_time() < this._bluetoothQuietUntil)
             return;
+        // Headphones, earbuds and speakers get the full pop-up; a mouse or keyboard the short pill.
+        const kind = audioKindOf(device.name, device.iconName);
+        if (kind) {
+            this._notch.showDevice({name: device.name, kind, battery: device.battery});
+            return;
+        }
         this._notch.showActivity({
             gicon: Gio.ThemedIcon.new_with_default_fallbacks(device.iconName),
             title: device.name,
@@ -1748,8 +1910,9 @@ export default class NotchIslandExtension extends Extension {
             gicon: Gio.ThemedIcon.new(UPDATE_ICON),
             color: STATE_COLORS.busy,
             title: `Update ${version} available`,
-            detail: 'Get it in Customise, General',
+            detail: '',
             seconds: UPDATE_ALERT_SECONDS,
+            action: {label: 'Get it', onClick: () => this._updates?.openReleasePage()},
         });
     }
 

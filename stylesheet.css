@@ -107,7 +107,7 @@
     border: none;
     border-radius: 18px;
     margin: 0;
-    padding: 8px;
+    padding: 0;
 }
 
 .notch-island .notch-body .calendar .calendar-month-label,
@@ -281,18 +281,20 @@
 }
 
 .notch-notification {
+    padding: 6px 6px 6px 10px;
     spacing: 6px;
-}
-
-.notch-notification-open {
-    padding: 6px 8px;
     border-radius: 12px;
     background-color: #1c1c1e;
     color: #ffffff;
 }
 
-.notch-notification-open:hover {
+.notch-notification:hover {
     background-color: #2c2c2e;
+}
+
+.notch-notification-open {
+    padding: 0;
+    color: inherit;
 }
 
 .notch-notification-content {
@@ -812,12 +814,12 @@
     color: #000000;
 }
 
-.notch-island.notch-light .notch-notification-open {
+.notch-island.notch-light .notch-notification {
     background-color: #f2f2f7;
     color: #000000;
 }
 
-.notch-island.notch-light .notch-notification-open:hover {
+.notch-island.notch-light .notch-notification:hover {
     background-color: #e5e5ea;
 }
 
@@ -1421,26 +1423,6 @@
     background-color: rgba(255, 255, 255, 0.55);
 }
 
-.notch-pref-theme-side {
-    padding: 8px 6px;
-    spacing: 4px;
-    background-color: #000000;
-}
-
-.notch-pref-theme-side.notch-pref-theme-light {
-    background-color: #ffffff;
-}
-
-.notch-pref-theme-line {
-    height: 3px;
-    border-radius: 2px;
-    background-color: rgba(255, 255, 255, 0.6);
-}
-
-.notch-pref-theme-light .notch-pref-theme-line {
-    background-color: rgba(0, 0, 0, 0.45);
-}
-
 .notch-pref-particle {
     width: 3px;
     height: 3px;
@@ -1551,4 +1533,43 @@
     height: 3px;
     border-radius: 2px;
     background-color: rgba(255, 255, 255, 0.6);
+}
+
+.notch-custom-theme-toggle {
+    padding: 2px;
+    spacing: 2px;
+    border-radius: 99px;
+    background-color: #2c2c2e;
+}
+
+.notch-custom-theme-option {
+    padding: 4px 9px;
+    border-radius: 99px;
+    color: #a1a1a6;
+}
+
+.notch-custom-theme-option:hover {
+    color: #ffffff;
+}
+
+.notch-custom-theme-option:checked {
+    background-color: #0a84ff;
+    color: #ffffff;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-theme-toggle {
+    background-color: #e5e5ea;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-theme-option {
+    color: #6e6e73;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-theme-option:hover {
+    color: #000000;
+}
+
+.notch-island.notch-light .notch-custom .notch-custom-theme-option:checked {
+    background-color: #0a84ff;
+    color: #ffffff;
 }

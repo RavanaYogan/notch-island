@@ -13,7 +13,11 @@ import {ACCENT_COLORS} from './settings.js';
 const DEFAULT_ACCENT = ACCENT_COLORS.blue;
 // Every notch actor and popup lives under the shell's uiGroup; anchoring to its id outranks the extension's own rules.
 const ACCENT_SCOPE = '#uiGroup';
-const THEME_CHOICES = [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']];
+const THEME_CHOICES = [
+    ['system', 'System', 'computer-symbolic'],
+    ['dark', 'Dark', 'weather-clear-night-symbolic'],
+    ['light', 'Light', 'weather-clear-symbolic'],
+];
 const SIZE_CHOICES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
 const EQUALIZER_SIZE_GLYPHS = {small: [2, 8, 1], medium: [3, 11, 2], large: [4, 14, 2]};
 const PANEL_WIDTH_CHOICES = [['compact', 'Compact'], ['standard', 'Standard'], ['wide', 'Wide']];
@@ -135,24 +139,6 @@ function panelPreviewOf(width) {
     for (const lineWidth of [0.7, 0.45])
         panel.add_child(new St.Widget({style_class: 'notch-pref-panel-line', width: Math.round(PANEL_PREVIEW_WIDTHS[width] * lineWidth)}));
     return wallpaperOf(panel);
-}
-
-// A small panel in each look; System shows half of each.
-function themePreviewOf(theme) {
-    const sideOf = isLight => {
-        const side = new St.BoxLayout({style_class: `notch-pref-theme-side${isLight ? ' notch-pref-theme-light' : ''}`, ...VERTICAL, x_expand: true, y_expand: true});
-        for (const lineWidth of [26, 16])
-            side.add_child(new St.Widget({style_class: 'notch-pref-theme-line', width: lineWidth}));
-        return side;
-    };
-    const box = new St.BoxLayout({x_expand: true, y_expand: true});
-    if (theme === 'system') {
-        box.add_child(sideOf(false));
-        box.add_child(sideOf(true));
-    } else {
-        box.add_child(sideOf(theme === 'light'));
-    }
-    return box;
 }
 
 function particlesPreviewOf(amount) {
@@ -333,7 +319,7 @@ export const CustomiseView = GObject.registerClass({
         this._interfaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
 
         const pages = {
-            look: pageOf([this._buildShape(), this._buildTheme()], [this._buildPillSize(), this._buildPanelWidth()], [this._buildColour()]),
+            look: pageOf([this._buildShape(), this._buildColour()], [this._buildPillSize(), this._buildPanelWidth()]),
             media: pageOf([this._buildProgress()], [this._buildBackdrop(), this._buildVisualizer()]),
             motion: pageOf([this._buildParticles(), this._buildEqualizerMotion()]),
             general: pageOf(...this._buildGeneral()),
@@ -438,7 +424,8 @@ export const CustomiseView = GObject.registerClass({
     }
 
     _buildColour() {
-        const {group} = groupOf('Accent colour', 'Buttons, bars and highlights.');
+        const {group, titleRow} = groupOf('Accent colour', 'Buttons, bars and highlights.');
+        titleRow.add_child(this._themeToggleOf());
         const swatches = new St.BoxLayout({style_class: 'notch-custom-swatches'});
         for (const [name, color] of Object.entries(ACCENT_COLORS)) {
             const check = new St.Icon({
@@ -505,10 +492,23 @@ export const CustomiseView = GObject.registerClass({
         return group;
     }
 
-    _buildTheme() {
-        const {group} = groupOf('Theme', 'System, dark or light.');
-        group.add_child(this._choiceRowOf('panelStyle', THEME_CHOICES, themePreviewOf));
-        return group;
+    // System, dark and light as three icons in one pill; the chosen one is filled with the accent.
+    _themeToggleOf() {
+        const toggle = new St.BoxLayout({style_class: 'notch-custom-theme-toggle', y_align: Clutter.ActorAlign.START});
+        for (const [value, label, iconName] of THEME_CHOICES) {
+            const option = new St.Button({
+                style_class: 'notch-custom-theme-option',
+                accessible_name: `${label} theme`,
+                can_focus: true,
+                child: new St.Icon({icon_name: iconName, icon_size: 14}),
+            });
+            option.connect('clicked', () => this._settings.set('panelStyle', value));
+            this._syncers.push(() => {
+                option.checked = this._settings.get('panelStyle') === value;
+            });
+            toggle.add_child(option);
+        }
+        return toggle;
     }
 
     _buildPillSize() {

@@ -593,7 +593,7 @@ const NotchIsland = GObject.registerClass({
     }
 
     notificationRowOf(notification) {
-        const row = new St.BoxLayout({style_class: 'notch-notification'});
+        const row = new St.BoxLayout({style_class: 'notch-notification', reactive: true, track_hover: true});
         const content = new St.BoxLayout({style_class: 'notch-notification-content', x_expand: true});
         content.add_child(new St.Icon({
             style_class: 'notch-notification-icon',

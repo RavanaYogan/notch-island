@@ -9,6 +9,7 @@ import {VERTICAL} from './compat.js';
 import {PillEqualizer} from './mediaVisuals.js';
 import {PROGRESS_LOOKS, paintProgressLook} from './progressLooks.js';
 import {ACCENT_COLORS} from './settings.js';
+import {finishUpdateText} from './updates.js';
 
 const DEFAULT_ACCENT = ACCENT_COLORS.blue;
 // Every notch actor and popup lives under the shell's uiGroup; anchoring to its id outranks the extension's own rules.
@@ -46,7 +47,14 @@ const PARTICLE_PREVIEW_COUNT = 9;
 const SAMPLE_PARTICLE_COLOR = '#ff7a59';
 const WHITE_PARTICLE_COLOR = '#ffffff';
 const ALERT_PREVIEW_STEPS = {smooth: [], slide: [-5, -10], pop: [0.8, 0.6], bounce: [5, -3]};
-const UPDATE_STATUS_TEXT = {idle: 'Not checked yet', checking: 'Checking...', current: 'You have the latest version', failed: 'Could not reach GitHub'};
+const UPDATE_STATUS_TEXT = {
+    idle: 'Not checked yet',
+    checking: 'Checking...',
+    current: 'You have the latest version',
+    failed: 'Could not reach GitHub',
+    installing: 'Installing the update...',
+    'install-failed': 'The update could not be installed',
+};
 // Fixed spots for the still particle pictures, as fractions of the picture's width and height.
 const PARTICLE_SPOTS = [
     [0.12, 0.3], [0.52, 0.7], [0.82, 0.25], [0.32, 0.55], [0.7, 0.5], [0.22, 0.8], [0.6, 0.2],
@@ -593,7 +601,8 @@ export const CustomiseView = GObject.registerClass({
         ];
     }
 
-    // The bottom of General: which version runs, what the last check found, and a button to check or to get the new one.
+    // The bottom of General: which version runs, what the last check found, and a button to check, to install the new
+    // version in place (Update), or to open its page where that cannot be done (Get it).
     _buildVersion() {
         const group = new St.BoxLayout({style_class: 'notch-pref-group notch-pref-version', x_expand: true});
         const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
@@ -603,17 +612,26 @@ export const CustomiseView = GObject.registerClass({
         group.add_child(texts);
         const button = new St.Button({style_class: 'notch-pref-button', can_focus: true, y_align: Clutter.ActorAlign.CENTER});
         button.connect('clicked', () => {
-            if (this._updates.state === 'available')
+            const {state, canInstall} = this._updates;
+            if (state === 'available' && canInstall)
+                this._updates.install();
+            else if (state === 'available' || state === 'install-failed')
                 this._updates.openReleasePage();
             else
                 this._updates.check();
         });
         group.add_child(button);
         this._syncers.push(() => {
-            const {state, latest} = this._updates;
-            status.text = state === 'available' ? `Version ${latest} is available` : UPDATE_STATUS_TEXT[state];
-            button.label = state === 'available' ? 'Get it' : 'Check now';
-            button.reactive = state !== 'checking';
+            const {state, latest, canInstall} = this._updates;
+            if (state === 'available')
+                status.text = `Version ${latest} is available`;
+            else if (state === 'installed')
+                status.text = `Version ${latest} installed. ${finishUpdateText()}`;
+            else
+                status.text = UPDATE_STATUS_TEXT[state];
+            button.label = {available: canInstall ? 'Update' : 'Get it', 'install-failed': 'Get it'}[state] ?? 'Check now';
+            button.visible = state !== 'installed';
+            button.reactive = state !== 'checking' && state !== 'installing';
             if (state === 'available')
                 button.add_style_pseudo_class('available');
             else

@@ -202,9 +202,18 @@ Then restart GNOME Shell and enable it as above.
 
 ## Update
 
-Notch Island does not install updates itself. With **Check for updates** on (General tab), it asks GitHub about once a day whether a newer release is out and shows a short pill when there is one; the General tab also has a **Check now** button and **Get it** opens the release page. To get the newest version, run the same commands for the way you
-installed it, then restart GNOME Shell (X11: Alt+F2, type `r`, Enter; Wayland: log out and back in).
-Your settings are kept.
+With **Check for updates** on (General tab), Notch Island asks GitHub about once a day whether a newer release is
+out and shows a short pill when there is one; the General tab also has a **Check now** button.
+
+Press **Update** on the pill (or in the General tab) and it downloads the new release's zip, checks it against the
+SHA-256 that GitHub lists for that file, and installs it with `gnome-extensions install --force`, without opening
+the browser. GNOME Shell runs the new version once it starts again: on Wayland log out and back in, on X11 press
+Alt+F2, type `r` and press Enter. Your settings are kept. Nothing is downloaded until you press Update, and a
+download that does not match the checksum is thrown away.
+
+Where it cannot update itself (no `gnome-extensions` command, or a release without a checksum) the button is
+**Get it** and opens the release page. To update by hand, run the same commands for the way you installed it, then
+restart GNOME Shell as above.
 
 ### Downloaded zip
 
@@ -332,7 +341,9 @@ See [For developers](#for-developers): the extension is plain GJS with no build 
 requests go into the `develop` branch.
 
 **Is it on extensions.gnome.org?**
-No. Notch Island is installed from the GitHub releases, as shown in [Install](#install).
+No. Notch Island is installed from the GitHub releases, as shown in [Install](#install). A listing there would
+need the in-place **Update** taken out, since extensions.gnome.org does not accept extensions that download and
+install code; updates would then come through its own update mechanism.
 
 **Does it work on Windows or macOS?**
 This extension needs a Linux desktop running GNOME. For Windows 10 and 11 there is
@@ -347,7 +358,8 @@ YouTube.
 There is no tracking. The network requests are the synced lyrics lookup on
 [lrclib.net](https://lrclib.net), made when the media card is open (the song's title, artist and length
 are sent there), and once a day a read of the public latest-release information on GitHub, which sends nothing
-about you. Turn **Check for updates** off in the General tab to stop it.
+about you. Turn **Check for updates** off in the General tab to stop it. A release is downloaded only when you press
+**Update**, and only from this project's own GitHub releases.
 
 **Can I drag files back out of the shelf?**
 Not yet: GNOME Shell does not let an extension start a drag into an app. Click the copy button on a

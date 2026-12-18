@@ -1,6 +1,11 @@
 # Notch Island for Linux: Dynamic Island and MacBook notch for your PC
 
+**A free Dynamic Island and MacBook-style notch for Linux: a GNOME Shell extension for Ubuntu, Fedora and any GNOME 46 to 51 desktop.**
+
+[![GitHub stars](https://img.shields.io/github/stars/RavanaYogan/notch-island?style=flat)](https://github.com/RavanaYogan/notch-island/stargazers)
 [![Latest release](https://img.shields.io/github/v/release/RavanaYogan/notch-island)](https://github.com/RavanaYogan/notch-island/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/RavanaYogan/notch-island/total)](https://github.com/RavanaYogan/notch-island/releases)
+[![CI](https://github.com/RavanaYogan/notch-island/actions/workflows/ci.yml/badge.svg)](https://github.com/RavanaYogan/notch-island/actions/workflows/ci.yml)
 [![GNOME Shell 46 to 51](https://img.shields.io/badge/GNOME%20Shell-46%20to%2051-4a86cf)](https://www.gnome.org/)
 [![Wayland and X11](https://img.shields.io/badge/Wayland%20%26%20X11-supported-2ea44f)](#faq)
 [![Written in GJS](https://img.shields.io/badge/written%20in-GJS%20%28JavaScript%29-f7df1e)](https://gjs.guide/)
@@ -19,6 +24,9 @@ Wayland and X11, with no extra packages to install.
 
 Website: **[ravanayogan.github.io/notch-island](https://ravanayogan.github.io/notch-island/)**
 
+> **On Windows?** Get **[Notch Island for Windows](https://github.com/RavanaYogan/notch-island-windows)**, the same
+> Dynamic Island-style notch rebuilt in C# and WPF for Windows 10 and 11.
+
 <p align="center">
   <img src="screenshots/demo.webp" width="720"
        alt="Notch Island demo on GNOME: the pill in the top bar, charging and volume pop-ups, earbuds connecting with a battery ring, the home panel, media player, Pomodoro timer, settings and an update alert with a Get it button">
@@ -34,6 +42,33 @@ Website: **[ravanayogan.github.io/notch-island](https://ravanayogan.github.io/no
 | <img src="screenshots/pill-charging.png" width="200" alt="Notch Island live activity on Linux: charging animation with battery level and percentage in the pill"> | <img src="screenshots/pill-volume.png" width="200" alt="Notch Island volume pop-up in the GNOME notch pill with a level bar"> | <img src="screenshots/pill-earbuds.png" width="200" alt="Notch Island earbuds pop-up: white earbuds, Connected above the name and a green battery ring at 82%"> | <img src="screenshots/pill-timer.png" width="200" alt="Notch Island closed pill with a Pomodoro countdown beside the time"> |
 
 Done by Malan Amirtha Yogan
+
+## Quick install
+
+```sh
+wget -O notch-island.zip https://github.com/RavanaYogan/notch-island/releases/latest/download/notch-island@ravanayogan.github.io.shell-extension.zip
+gnome-extensions install --force notch-island.zip
+```
+
+Log out and back in (Wayland) or press Alt+F2, `r`, Enter (X11), then run
+`gnome-extensions enable notch-island@ravanayogan.github.io`. More options in [Install](#install).
+
+If Notch Island makes your desktop nicer, please **[star the repo](https://github.com/RavanaYogan/notch-island)**: it
+helps other Linux users find it.
+
+## Contents
+
+- [Highlights](#highlights)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Update](#update)
+- [Uninstall](#uninstall)
+- [For developers](#for-developers)
+- [FAQ](#faq)
+- [License](#license)
+- [More from Ravana Yogan](#more-from-ravana-yogan)
 
 ## Highlights
 
@@ -275,7 +310,6 @@ Issues and pull requests are welcome. Branch off `develop` and open your pull re
 `develop`; `main` only receives releases. Please test on GNOME Shell 46 and a newer version, keep the code style of the
 file you touch, and describe how you checked your change. Good first areas:
 
-- Support for GNOME Shell 47, 48 and newer.
 - A listing on extensions.gnome.org.
 - Upcoming calendar events from GNOME Online Accounts.
 - Translations.
@@ -296,7 +330,9 @@ requests go into the `develop` branch.
 No. Notch Island is installed from the GitHub releases, as shown in [Install](#install).
 
 **Does it work on Windows or macOS?**
-No. It is a GNOME Shell extension, so it needs a Linux desktop running GNOME.
+This extension needs a Linux desktop running GNOME. For Windows 10 and 11 there is
+[Notch Island for Windows](https://github.com/RavanaYogan/notch-island-windows), a separate app with the same idea.
+There is no macOS version.
 
 **Which music players work with the media player?**
 Any player that supports MPRIS, such as Spotify, Rhythmbox, VLC, and Firefox or Chrome playing
@@ -333,3 +369,16 @@ theme, and the General tab has the 24-hour clock switch.
 
 Free and open to everyone under the [MIT License](LICENSE). Use it, change it, share it; just keep
 the credit to **RavanaYogan**.
+
+Like it? **[Star Notch Island](https://github.com/RavanaYogan/notch-island)** and
+[follow @RavanaYogan](https://github.com/RavanaYogan) for new releases.
+
+## More from Ravana Yogan
+
+- [Notch Island for Windows](https://github.com/RavanaYogan/notch-island-windows) - the same notch for Windows 10 and 11
+- [YOGAN-Toolz](https://github.com/RavanaYogan/yogan-toolz) - free, self-hosted PDF, image, video and audio toolkit
+- [yogan-toolz-mcp](https://github.com/RavanaYogan/yogan-toolz-mcp) - 50 local file tools for any MCP client
+- [AI Email Assistant](https://github.com/RavanaYogan/email-assistant-summarizer) - CrewAI agents that triage Gmail and draft replies
+- [Kumbha](https://github.com/RavanaYogan/kumbha) - offline voice assistant for Windows
+- [Nyabagam](https://github.com/RavanaYogan/nyabagam) - local-first diary that answers questions about your past
+- Portfolio: [ravanayogan.github.io](https://ravanayogan.github.io/)

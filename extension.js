@@ -48,6 +48,10 @@ const COMPACT_EAR = 8;
 // The island shape floats this far under the screen's top edge.
 const ISLAND_GAP = 8;
 const OPEN_EAR = 14;
+// The thin strip the notch rests as when Thin strip is on: this tall, and this share of the pill's width.
+const SLIM_HEIGHT = 6;
+const SLIM_WIDTH_SHARE = 0.62;
+const SLIM_EAR = 4;
 const FADE_MS = 160;
 const EXPAND_DELAY_MS = 150;
 const COLLAPSE_DELAY_MS = 350;
@@ -269,7 +273,7 @@ function dotOf(state) {
 }
 
 const NotchIsland = GObject.registerClass({
-    Signals: {'expanded': {}, 'clear-notifications': {}},
+    Signals: {'expanded': {}, 'clear-notifications': {}, 'mode-changed': {}},
 }, class NotchIsland extends St.Widget {
     _init(settings, updates, versionText) {
         super._init({
@@ -322,6 +326,7 @@ const NotchIsland = GObject.registerClass({
         this._buildAlert();
         this._buildActivity();
         this._buildDevice();
+        this._buildSlim();
         this._buildExpanded();
         this._timerClock.connectObject(
             'changed', () => this._syncLiveChip(),
@@ -341,6 +346,8 @@ const NotchIsland = GObject.registerClass({
 
         this.connect('notify::hover', () => this._onHoverChanged());
         this.connect('destroy', () => this._onDestroy());
+        if (this._restingMode() === 'slim')
+            this._setMode('slim');
     }
 
     placeNow() {
@@ -350,6 +357,12 @@ const NotchIsland = GObject.registerClass({
         this.set_position(monitor.x + Math.round((monitor.width - width) / 2), monitor.y + this._topGap());
         this.set_size(width, height);
         this._boxOf(this._mode).opacity = 255;
+        this.ears?.setRadius(this._earRadius(this._mode));
+    }
+
+    // Whether the notch is resting as the thin strip; the extension shows GNOME's own clock while it does.
+    get isSlim() {
+        return this._mode === 'slim';
     }
 
     setSessions(sessions) {
@@ -566,7 +579,10 @@ const NotchIsland = GObject.registerClass({
             return 'activity';
         if (this._hasDevice)
             return 'device';
-        return this._hasAlert ? 'alert' : 'compact';
+        if (this._hasAlert)
+            return 'alert';
+        // Chosen in Appearance: rest as the thin strip, the playing-music pill included; hovering opens the panel.
+        return this._settings.get('slimStrip') ? 'slim' : 'compact';
     }
 
     setBattery(reading) {
@@ -817,6 +833,12 @@ const NotchIsland = GObject.registerClass({
         row.add_child(openButton);
         row.add_child(dismissButton);
         return row;
+    }
+
+    // The thin strip shows nothing; an empty box keeps it in step with the other modes' fades.
+    _buildSlim() {
+        this._slimBox = new St.Widget({visible: false});
+        this.add_child(this._slimBox);
     }
 
     _buildCompact() {
@@ -1389,11 +1411,13 @@ const NotchIsland = GObject.registerClass({
     }
 
     _boxOf(mode) {
-        return {compact: this._compactBox, alert: this._alertBox, activity: this._activityBox, device: this._deviceBox, expanded: this._expandedBox}[mode];
+        return {slim: this._slimBox, compact: this._compactBox, alert: this._alertBox, activity: this._activityBox, device: this._deviceBox, expanded: this._expandedBox}[mode];
     }
 
     _sizeOf(mode) {
         const panelHeight = Main.panel.height;
+        if (mode === 'slim')
+            return [Math.round(PILL_WIDTHS[this._settings.get('pillSize')] * SLIM_WIDTH_SHARE), SLIM_HEIGHT];
         if (mode === 'compact')
             return [this._pillWidth(), panelHeight];
         if (mode === 'alert')
@@ -1411,8 +1435,9 @@ const NotchIsland = GObject.registerClass({
         return this._settings.get('shape') === 'island';
     }
 
+    // The thin strip hugs the top edge in both shapes, so it stays clear of the panel's clock under it.
     _topGap() {
-        return this.isIsland ? ISLAND_GAP : 0;
+        return this.isIsland && this._mode !== 'slim' ? ISLAND_GAP : 0;
     }
 
     // The island has rounded corners on every side and no flared corners beside it.
@@ -1458,7 +1483,11 @@ const NotchIsland = GObject.registerClass({
         } else if (key === 'shape') {
             this._syncShape();
         } else if (key === 'pillSize') {
-            this._resizeIfCompact();
+            if (this._mode === 'compact' || this._mode === 'slim')
+                this._resize();
+        } else if (key === 'slimStrip') {
+            if (this._mode === 'compact' || this._mode === 'slim')
+                this._setMode(this._restingMode());
         } else if (key === 'panelWidth') {
             this._expandedBox.width = this._panelWidth();
             if (this._mode === 'expanded')
@@ -1493,7 +1522,7 @@ const NotchIsland = GObject.registerClass({
         if (mode === this._mode)
             return;
         this._mode = mode;
-        for (const boxMode of ['compact', 'alert', 'activity', 'device', 'expanded']) {
+        for (const boxMode of ['slim', 'compact', 'alert', 'activity', 'device', 'expanded']) {
             const box = this._boxOf(boxMode);
             box.remove_all_transitions();
             box.set({translation_y: 0, scale_x: 1, scale_y: 1});
@@ -1501,11 +1530,16 @@ const NotchIsland = GObject.registerClass({
         }
         this._boxOf(mode).opacity = 0;
         this._compactOverlay.visible = mode === 'compact';
-        if (mode === 'compact' || mode === 'activity')
+        if (mode === 'slim' || mode === 'compact' || mode === 'activity')
             this.remove_style_class_name('notch-open');
         else
             this.add_style_class_name('notch-open');
-        this.ears?.setRadius(mode === 'compact' || mode === 'activity' ? COMPACT_EAR : OPEN_EAR);
+        if (mode === 'slim')
+            this.add_style_class_name('notch-slim');
+        else
+            this.remove_style_class_name('notch-slim');
+        this.ears?.setRadius(this._earRadius(mode));
+        this.emit('mode-changed');
         if (mode === 'expanded') {
             this._calendar.setDate(new Date());
             this._cliPath = findCliPath();
@@ -1522,6 +1556,12 @@ const NotchIsland = GObject.registerClass({
         }
         this._syncView();
         this._resize();
+    }
+
+    _earRadius(mode) {
+        if (mode === 'slim')
+            return SLIM_EAR;
+        return mode === 'compact' || mode === 'activity' ? COMPACT_EAR : OPEN_EAR;
     }
 
     _resize() {
@@ -1709,7 +1749,7 @@ export default class NotchIslandExtension extends Extension {
         this._notch.ears = new NotchEars(this._notch);
 
         this._dateMenu = Main.panel.statusArea.dateMenu;
-        this._dateMenu.container.opacity = 0;
+        this._syncDateMenu();
         this._monitorsChangedId = Main.layoutManager.connect('monitors-changed', () => this._notch.placeNow());
         this._panelHeightId = Main.panel.connect('notify::height', () => this._notch.placeNow());
 
@@ -1725,6 +1765,7 @@ export default class NotchIslandExtension extends Extension {
         this._notch.connectObject(
             'expanded', () => this._feed.acknowledgeAll(),
             'clear-notifications', () => this._feed.clearAll(),
+            'mode-changed', () => this._syncDateMenu(),
             this);
 
         // The notch replaces GNOME's banners while its pop-ups are on; the panel unblocks banners whenever the date
@@ -1914,6 +1955,12 @@ export default class NotchIslandExtension extends Extension {
             seconds: UPDATE_ALERT_SECONDS,
             action: {label: 'Get it', onClick: () => this._updates?.openReleasePage()},
         });
+    }
+
+    // The resting pill covers GNOME's clock and shows the time itself; the thin strip shows nothing, so the clock
+    // comes back while it rests.
+    _syncDateMenu() {
+        this._dateMenu.container.opacity = this._notch.isSlim ? 255 : 0;
     }
 
     _syncBanners() {

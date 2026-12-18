@@ -367,7 +367,10 @@ export const CustomiseView = GObject.registerClass({
         this._interfaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
 
         const pages = {
-            look: pageOf([this._buildShape(), this._buildColour()], [this._buildPillSize(), this._buildPanelWidth()]),
+            look: pageOf(
+                [this._buildShape(), this._buildColour()],
+                [this._buildPillSize(), this._buildPanelWidth()],
+                [this._settingSwitchRowOf('slimStrip', 'Thin strip', 'Rests as a thin strip at the top; opens on hover.')]),
             media: pageOf([this._buildProgress()], [this._buildBackdrop(), this._buildVisualizer()]),
             motion: pageOf([this._buildParticles(), this._buildEqualizerMotion()]),
             notifications: pageOf(...this._buildNotifications()),

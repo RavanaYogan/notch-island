@@ -53,6 +53,8 @@ const SETTING_DEFAULTS = Object.freeze({
     alertIcons: true,
     alertDynamic: false,
     closedBadge: 'number',
+    // The resting notch is a thin strip along the top edge that opens on hover, as on the Windows version.
+    slimStrip: false,
     osd: true,
     aiStatus: true,
     checkUpdates: true,

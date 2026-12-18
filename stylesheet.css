@@ -18,6 +18,15 @@
     border-radius: 26px;
 }
 
+/* Thin strip (Look tab): the resting notch is a 6px strip along the top edge, in both shapes. */
+.notch-island.notch-slim {
+    border-radius: 0 0 3px 3px;
+}
+
+.notch-island.notch-shape-island.notch-slim {
+    border-radius: 3px;
+}
+
 .notch-compact {
     spacing: 8px;
 }

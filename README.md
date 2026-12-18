@@ -86,6 +86,9 @@ helps other Linux users find it.
 
 - **Compact pill**: shows the time, a status dot and an unread-notification badge. A running timer,
   stopwatch or Pomodoro, or else a download in progress, shows on the left of the time.
+- **Thin strip**: turn on **Thin strip** on the Look tab and the notch rests as a slim strip
+  along the top edge instead of the pill; GNOME's own clock shows under it, and hovering over the strip
+  opens the panel. Live activities and pop-ups still show as usual.
 - **Hover panel**: big clock, date, month calendar, CPU, RAM, battery (with time left or time to
   full) and network speed, file transfers in
   progress, plus the latest notifications (click to open the app, x to dismiss, Clear for all).
@@ -133,7 +136,7 @@ helps other Linux users find it.
 - **Customise**: the gear next to the clipboard swaps the open panel for a settings screen, the way
   the music icon swaps in the media card, with five tabs. **Look**: the accent colour (blue,
   purple, pink, orange, green, red, graphite, with a tick on the chosen one), the theme from three
-  icons (system, moon for dark, sun for light), the closed pill size and open panel width.
+  icons (system, moon for dark, sun for light), the shape (with the Thin strip switch), the closed pill size and open panel width.
   **Media**: progress bar look, music card background and the pill visualizer design. **Motion**: particles off or fine, medium or large in the cover's colours, the accent or white, and the visualizer's size and speed
   off or drawn as island bars in the cover's colours, bars, pixels or dots (picked from little pictures), small, medium or large, calm,
   normal or lively, each with a live preview. **Notifications**: how a pop-up arrives (smooth, slide, pop or bounce), what the closed notch shows for unread notifications (the number, the newest app's icon or nothing), and switches for pop-ups (off brings GNOME's own banners back), app icons and dynamic pop-ups that grow to fit the whole message. **General**: a 24-hour or 12-hour clock (GNOME's own

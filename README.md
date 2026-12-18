@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.svg" width="96" height="96" alt="Notch Island icon: a black notch hanging from the top of a sea-blue tile, with ripples spreading out under it"></p>
+
 # Notch Island for Linux: Dynamic Island and MacBook notch for your PC
 
 **A free Dynamic Island and MacBook-style notch for Linux: a GNOME Shell extension for Ubuntu, Fedora and any GNOME 46 to 51 desktop.**

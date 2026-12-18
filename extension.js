@@ -27,7 +27,7 @@ import {FileShelf, readDraggedUris} from './shelf.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
 import {TimerClock, TimerView, clockTextOf} from './timer.js';
 import {TransferWatch} from './transfers.js';
-import {UpdateChecker} from './updates.js';
+import {UpdateChecker, finishUpdateText} from './updates.js';
 
 const EQUALIZER_GAP = 10;
 const PILL_PADDING = 16;
@@ -1944,16 +1944,35 @@ export default class NotchIslandExtension extends Extension {
         this._lastStatusById = null;
     }
 
+    // Update installs the new version in place; where that cannot be done, Get it opens the release page.
     _onUpdateAvailable(version) {
         if (!this._settings.get('checkUpdates'))
             return;
+        const action = this._updates.canInstall
+            ? {label: 'Update', onClick: () => this._installUpdate(version)}
+            : {label: 'Get it', onClick: () => this._updates?.openReleasePage()};
+        this._showUpdateAlert(`Update ${version} available`, '', action);
+    }
+
+    async _installUpdate(version) {
+        this._showUpdateAlert(`Installing ${version}...`, '', null, UPDATE_ALERT_SECONDS * 4);
+        const installed = await this._updates?.install();
+        if (!this._notch)
+            return;
+        if (installed)
+            this._showUpdateAlert(`Version ${version} installed`, finishUpdateText(), null, UPDATE_ALERT_SECONDS * 2);
+        else
+            this._showUpdateAlert('Update failed', '', {label: 'Get it', onClick: () => this._updates?.openReleasePage()});
+    }
+
+    _showUpdateAlert(title, detail, action, seconds = UPDATE_ALERT_SECONDS) {
         this._notch.showAlert({
             gicon: Gio.ThemedIcon.new(UPDATE_ICON),
             color: STATE_COLORS.busy,
-            title: `Update ${version} available`,
-            detail: '',
-            seconds: UPDATE_ALERT_SECONDS,
-            action: {label: 'Get it', onClick: () => this._updates?.openReleasePage()},
+            title,
+            detail,
+            seconds,
+            action,
         });
     }
 

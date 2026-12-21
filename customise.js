@@ -595,7 +595,9 @@ export const CustomiseView = GObject.registerClass({
             ],
             [
                 this._settingSwitchRowOf('aiStatus', 'AI status', 'AI sessions, usage and alerts.'),
-                this._settingSwitchRowOf('checkUpdates', 'Check for updates', 'Asks GitHub about once a day.'),
+                ...(this._updates.enabled
+                    ? [this._settingSwitchRowOf('checkUpdates', 'Check for updates', 'Asks GitHub about once a day.')]
+                    : []),
             ],
             [this._buildVersion()],
         ];
@@ -607,9 +609,11 @@ export const CustomiseView = GObject.registerClass({
         const group = new St.BoxLayout({style_class: 'notch-pref-group notch-pref-version', x_expand: true});
         const texts = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         texts.add_child(new St.Label({style_class: 'notch-pref-title', text: `Notch Island ${this._versionText}`}));
+        group.add_child(texts);
+        if (!this._updates.enabled)
+            return group;
         const status = wrappedLabelOf('notch-pref-about', '');
         texts.add_child(status);
-        group.add_child(texts);
         const button = new St.Button({style_class: 'notch-pref-button', can_focus: true, y_align: Clutter.ActorAlign.CENTER});
         button.connect('clicked', () => {
             const {state, canInstall} = this._updates;

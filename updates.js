@@ -73,6 +73,11 @@ export class UpdateChecker extends Signals.EventEmitter {
         this._schedule(FIRST_CHECK_DELAY_SECONDS);
     }
 
+    // False in the extensions.gnome.org build (ego/updates.js), where the extensions site does the updating.
+    get enabled() {
+        return true;
+    }
+
     openReleasePage() {
         Gio.AppInfo.launch_default_for_uri(RELEASES_PAGE_URL, null);
     }

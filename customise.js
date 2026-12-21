@@ -594,7 +594,7 @@ export const CustomiseView = GObject.registerClass({
                 this._settingSwitchRowOf('osd', 'Volume & brightness', 'Off: GNOME pop-ups return.'),
             ],
             [
-                this._settingSwitchRowOf('aiStatus', 'AI status', 'AI sessions, usage and alerts.'),
+                this._settingSwitchRowOf('aiStatus', 'AI status', 'Off by default. Runs your AI CLI to read usage.'),
                 ...(this._updates.enabled
                     ? [this._settingSwitchRowOf('checkUpdates', 'Check for updates', 'Asks GitHub about once a day.')]
                     : []),

@@ -149,7 +149,8 @@ helps other Linux users find it.
 - **Light and dark**: the open panel follows the system style: black with grey buttons and white text
   in dark mode, white with grey buttons and black text in light mode. The closed pill and the media
   card stay black.
-- **AI panel (optional)**: appears only on machines that run a supported AI coding agent. Sessions
+- **AI panel (optional, off by default)**: turn on **AI status** in settings to use it. It appears only on
+  machines that run a supported AI coding agent. Sessions
   show when a local tool writes `$XDG_RUNTIME_DIR/telegram-approve-status.json`, and usage shows
   when that file or the agent's command-line tool is present. Everyone else gets the notch without
   it, and nothing extra runs in the background.

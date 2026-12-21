@@ -56,7 +56,8 @@ const SETTING_DEFAULTS = Object.freeze({
     // The resting notch is a thin strip along the top edge that opens on hover, as on the Windows version.
     slimStrip: false,
     osd: true,
-    aiStatus: true,
+    // Off until the user turns it on: reading usage runs the AI agent's command-line tool.
+    aiStatus: false,
     checkUpdates: true,
     updateCheckedAt: 0,
 });

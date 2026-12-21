@@ -58,6 +58,7 @@ const COLLAPSE_DELAY_MS = 350;
 const WAITING_ALERT_SECONDS = 8;
 const DONE_ALERT_SECONDS = 4;
 const STATS_INTERVAL_SECONDS = 2;
+const BUSY_BLINK_MS = 900;
 // Usage bars (AI usage, CPU, memory) read green, then yellow from WARNING_PERCENT, orange from HIGH_PERCENT and red
 // from CRITICAL_PERCENT.
 const WARNING_PERCENT = 50;
@@ -302,6 +303,7 @@ const NotchIsland = GObject.registerClass({
         this._alertTimeoutId = 0;
         this._hoverTimeoutId = 0;
         this._statsTimeoutId = 0;
+        this._blinkTimeoutId = 0;
         this._stats = new SystemStats();
         this._interfaceSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this._usage = null;
@@ -1336,7 +1338,9 @@ const NotchIsland = GObject.registerClass({
         this._compactTime.text = this._wallClock.clock;
         this._bigTime.text = this._wallClock.clock;
         this._syncDate();
-        this.setUsage(this._usage);
+        // Reset times only need refreshing where they are seen; expanding the panel rebuilds them.
+        if (this._mode === 'expanded')
+            this.setUsage(this._usage);
     }
 
     // The narrower music panel shows the short date, so it fits beside the header buttons.
@@ -1345,20 +1349,18 @@ const NotchIsland = GObject.registerClass({
         this._dateLabel.text = GLib.DateTime.new_now_local().format(dateFormat);
     }
 
+    // A timed blink repaints about once a second; an endless ease kept the shell redrawing every frame.
     _setSummaryDot(state) {
-        this._summaryDot.remove_all_transitions();
+        this._clearTimeout('_blinkTimeoutId');
         this._summaryDot.opacity = 255;
         this._summaryDot.visible = state !== undefined;
         if (state === undefined)
             return;
         this._summaryDot.style = `background-color: ${STATE_COLORS[state]};`;
         if (state === 'busy') {
-            this._summaryDot.ease({
-                opacity: 70,
-                duration: 900,
-                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
-                repeatCount: -1,
-                autoReverse: true,
+            this._blinkTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, BUSY_BLINK_MS, () => {
+                this._summaryDot.opacity = this._summaryDot.opacity === 255 ? 70 : 255;
+                return GLib.SOURCE_CONTINUE;
             });
         }
     }
@@ -1544,6 +1546,7 @@ const NotchIsland = GObject.registerClass({
             this._calendar.setDate(new Date());
             this._cliPath = findCliPath();
             this._syncAiSections();
+            this.setUsage(this._usage);
             this._refreshUsageIfStale();
             this.emit('expanded');
             this._updateStats();
@@ -1638,6 +1641,7 @@ const NotchIsland = GObject.registerClass({
         this._dragCancellable?.cancel();
         this._timerClock.disconnectObject(this);
         this._timerClock.destroy();
+        this._clearTimeout('_blinkTimeoutId');
         this._wallClock.disconnect(this._clockChangedId);
         this._wallClock = null;
     }

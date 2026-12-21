@@ -5,7 +5,8 @@ const STATUS_FILE_NAME = 'telegram-approve-status.json';
 const READ_DELAY_MS = 150;
 const VIRTUAL_INTERFACE = /^(lo|docker|veth|br-|virbr|tun|tap|wg)/;
 const USAGE_TIMEOUT_SECONDS = 30;
-const USAGE_LINE = /^Current (session|week)(?: \(([^)]+)\))?:\s*(\d+(?:\.\d+)?)% used(?:\s*\S\s*resets\s+(.+?))?\s*$/;
+const USAGE_LINE = /^Current (session|week)(?: \(([^)]+)\))?:\s*(\d+(?:\.\d+)?)% used(?:\b.*?\bresets\s+(.+?))?\s*$/;
+const CLI_NAME = 'claude';
 const textDecoder = new TextDecoder();
 
 Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
@@ -61,11 +62,42 @@ function labelOfUsageLine(windowName, scope) {
     return !scope || scope === 'all models' ? 'Weekly' : `Weekly ${scope}`;
 }
 
-// The AI CLI when it is installed, on PATH or in ~/.local/bin; null on machines without it.
+// Where the AI CLI usually lives. The shell runs with the session's PATH, which often lacks these, so they are tried too.
+function cliCandidatePaths() {
+    const homeDir = GLib.get_home_dir();
+    const paths = [
+        GLib.build_filenamev([homeDir, '.local', 'bin', CLI_NAME]),
+        GLib.build_filenamev([homeDir, '.claude', 'local', CLI_NAME]),
+        GLib.build_filenamev([homeDir, '.npm-global', 'bin', CLI_NAME]),
+        GLib.build_filenamev([homeDir, '.volta', 'bin', CLI_NAME]),
+        GLib.build_filenamev([homeDir, '.bun', 'bin', CLI_NAME]),
+        GLib.build_filenamev([homeDir, '.linuxbrew', 'bin', CLI_NAME]),
+        GLib.build_filenamev(['/home/linuxbrew/.linuxbrew/bin', CLI_NAME]),
+        GLib.build_filenamev(['/usr/local/bin', CLI_NAME]),
+        GLib.build_filenamev(['/usr/bin', CLI_NAME]),
+        GLib.build_filenamev(['/snap/bin', CLI_NAME]),
+    ];
+    // nvm installs one bin folder per Node version, newest last.
+    const nvmVersionsPath = GLib.build_filenamev([homeDir, '.nvm', 'versions', 'node']);
+    try {
+        const versionsDir = Gio.File.new_for_path(nvmVersionsPath);
+        const enumerator = versionsDir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+        const versionNames = [];
+        for (let info = enumerator.next_file(null); info; info = enumerator.next_file(null))
+            versionNames.push(info.get_name());
+        enumerator.close(null);
+        for (const versionName of versionNames.sort().reverse())
+            paths.push(GLib.build_filenamev([nvmVersionsPath, versionName, 'bin', CLI_NAME]));
+    } catch (nvmError) {
+        // No nvm folder: nothing to add.
+    }
+    return paths;
+}
+
+// The AI CLI when it is installed, on PATH or in a usual install folder; null on machines without it.
 export function findCliPath() {
-    const homeCliPath = GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'claude']);
-    return GLib.find_program_in_path('claude') ??
-        (GLib.file_test(homeCliPath, GLib.FileTest.IS_EXECUTABLE) ? homeCliPath : null);
+    return GLib.find_program_in_path(CLI_NAME) ??
+        cliCandidatePaths().find(path => GLib.file_test(path, GLib.FileTest.IS_EXECUTABLE)) ?? null;
 }
 
 // AI usage straight from the CLI's `-p /usage` (no tokens); --safe-mode skips plugins, so no session registers.
@@ -112,8 +144,12 @@ export async function fetchCliUsage(cliPath, cancellable) {
             reset_text: resetText?.replace(/\s*\([^)]*\)$/, '') ?? null,
         });
     }
-    if (limits.length === 0)
+    if (limits.length === 0) {
+        // Nothing parsed: a login prompt, an API-key account without limits, or a changed format. Leave a trace.
+        const firstLine = (stdout ?? '').split('\n').find(line => line.trim()) ?? '(no output)';
+        console.warn(`Notch Island: no usage limits found in the output of ${cliPath} -p /usage, first line: ${firstLine}`);
         return null;
+    }
     // The CLI lists every window it tracks: no session line means no session window is running yet.
     if (!limits.some(limit => limit.kind === 'five_hour'))
         limits.unshift({kind: 'five_hour', label: 'Session', percent_used: 0, resets_at: null, reset_text: null, idle: true});

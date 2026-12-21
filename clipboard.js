@@ -358,6 +358,7 @@ class ClipboardHistory extends PanelMenu.Button {
         if (this._pasteTimeoutId)
             GLib.source_remove(this._pasteTimeoutId);
         this._pasteTimeoutId = 0;
+        // A virtual input device has no destroy(); disposing it now removes it from the seat instead of waiting for GC.
         this._virtualKeyboard?.run_dispose();
         this._virtualKeyboard = null;
         global.display.get_selection().disconnectObject(this);

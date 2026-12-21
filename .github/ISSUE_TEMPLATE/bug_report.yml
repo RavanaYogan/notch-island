@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in Notch Island is broken or behaves wrongly
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Hover over the notch
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: extension-version
+    attributes:
+      label: Notch Island version
+      description: Output of `gnome-extensions info notch-island@ravanayogan.github.io`, for example 2.7.1 (19).
+    validations:
+      required: true
+  - type: input
+    id: shell-version
+    attributes:
+      label: GNOME Shell version
+      description: Output of `gnome-shell --version`.
+    validations:
+      required: true
+  - type: input
+    id: distribution
+    attributes:
+      label: Distribution
+      placeholder: Ubuntu 24.04, Fedora 41, ...
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Session type
+      options:
+        - Wayland
+        - X11
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Shell log
+      description: Output of `journalctl -o cat /usr/bin/gnome-shell --since "10 minutes ago" | grep -i notch`.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or other details

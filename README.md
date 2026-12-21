@@ -320,8 +320,8 @@ gnome-extensions pack --force \
 
 ### Contributing
 
-Issues and pull requests are welcome. Branch off `develop` and open your pull request into
-`develop`; `main` only receives releases. Please test on GNOME Shell 46 and a newer version, keep the code style of the
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Branch off `develop` and open
+your pull request into `develop`; `main` only receives releases. Please test on GNOME Shell 46 and a newer version, keep the code style of the
 file you touch, and describe how you checked your change. Good first areas:
 
 - A listing on extensions.gnome.org.

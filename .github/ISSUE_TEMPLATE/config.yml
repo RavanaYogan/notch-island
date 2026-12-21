@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/RavanaYogan/notch-island/discussions
+    about: Ask a question or share an idea before opening an issue.
+  - name: Install and troubleshooting guide
+    url: https://github.com/RavanaYogan/notch-island#install
+    about: Check the install steps and the FAQ first.

@@ -63,11 +63,20 @@ jobs:
       - name: Package extension
         run: |
           zip -q -r notch-island@ravanayogan.github.io.shell-extension.zip \
-            metadata.json stylesheet.css LICENSE icons $(git ls-files '*.js')
+            metadata.json stylesheet.css LICENSE icons $(git ls-files '*.js' ':(exclude)ego')
           unzip -l notch-island@ravanayogan.github.io.shell-extension.zip
 
       - uses: actions/upload-artifact@v7
         with:
           name: notch-island-extension
           path: notch-island@ravanayogan.github.io.shell-extension.zip
+          retention-days: 14
+
+      - name: Package extensions.gnome.org build
+        run: scripts/build-ego.sh dist/ego
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notch-island-extension-ego
+          path: dist/ego/notch-island@ravanayogan.github.io.shell-extension.zip
           retention-days: 14

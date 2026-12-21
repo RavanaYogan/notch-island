@@ -9,6 +9,9 @@ zip_name=notch-island@ravanayogan.github.io.shell-extension.zip
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
 
+mkdir -p "$output_folder"
+output_folder=$(cd "$output_folder" && pwd)
+
 cd "$root"
 for file in $(git ls-files '*.js' ':(exclude)ego'); do
     cp "$file" "$staging/$file"
@@ -22,7 +25,6 @@ if grep -rEl 'gnome-extensions|releases/download|api\.github\.com' "$staging"; t
     exit 1
 fi
 
-mkdir -p "$output_folder"
 rm -f "$output_folder/$zip_name"
 (cd "$staging" && zip -q -r "$output_folder/$zip_name" .)
 unzip -l "$output_folder/$zip_name"

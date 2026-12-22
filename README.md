@@ -391,6 +391,10 @@ the credit to **RavanaYogan**.
 Like it? **[Star Notch Island](https://github.com/RavanaYogan/notch-island)** and
 [follow @RavanaYogan](https://github.com/RavanaYogan) for new releases.
 
+## No scraping or AI training
+
+Please don't scrape this repository, mirror it onto directory or aggregator sites, or use its code, text or images to train AI models. The MIT license still applies to the code; this is a request, not a change to the license.
+
 ## More from Ravana Yogan
 
 - [Notch Island for Windows](https://github.com/RavanaYogan/notch-island-windows) - the same notch for Windows 10 and 11

@@ -807,9 +807,9 @@ export const CustomiseView = GObject.registerClass({
 
 // Recolours every accent-coloured rule of the extension's stylesheet with an extra stylesheet of the chosen colour.
 export class AccentStyle {
-    constructor(settings, stylesheetPath) {
+    constructor(settings, stylesheet) {
         this._settings = settings;
-        this._accentRules = this._accentRulesOf(stylesheetPath);
+        this._accentRules = this._accentRulesOf(stylesheet);
         this._file = null;
         // GNOME carries extra stylesheets over when it reloads its theme, so loading once per colour is enough.
         this._themeContext = St.ThemeContext.get_for_stage(global.stage);
@@ -821,11 +821,9 @@ export class AccentStyle {
     }
 
     // Keeps only the declarations that use the default accent, so the override changes nothing else.
-    _accentRulesOf(stylesheetPath) {
-        const [, contents] = GLib.file_get_contents(stylesheetPath);
-        const stylesheet = new TextDecoder().decode(contents).replace(/\/\*[\s\S]*?\*\//g, '');
+    _accentRulesOf(stylesheet) {
         const rules = [];
-        for (const block of stylesheet.split('}')) {
+        for (const block of stylesheet.replace(/\/\*[\s\S]*?\*\//g, '').split('}')) {
             const [selector, body] = block.split('{');
             const declarations = (body ?? '').split(';').filter(declaration => declaration.includes(DEFAULT_ACCENT));
             if (declarations.length > 0) {

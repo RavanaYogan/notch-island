@@ -453,7 +453,7 @@ export const ControlCentre = GObject.registerClass({
             this._client = await NM.Client.new_async(this._cancellable);
         } catch (networkError) {
             if (!this._cancellable.is_cancelled())
-                console.warn(`Notch Island: NetworkManager unavailable: ${networkError.message}`);
+                console.debug(`Notch Island: NetworkManager unavailable: ${networkError.message}`);
             return;
         }
         if (this._cancellable.is_cancelled()) {
@@ -574,7 +574,7 @@ export const ControlCentre = GObject.registerClass({
         new RfkillProxy(Gio.DBus.session, RFKILL_BUS_NAME, RFKILL_OBJECT_PATH, (proxy, proxyError) => {
             if (proxyError) {
                 if (!this._cancellable.is_cancelled())
-                    console.warn(`Notch Island: airplane mode unavailable: ${proxyError.message}`);
+                    console.debug(`Notch Island: airplane mode unavailable: ${proxyError.message}`);
                 return;
             }
             this._rfkillProxy = proxy;
@@ -595,7 +595,7 @@ export const ControlCentre = GObject.registerClass({
         new PowerProfilesProxy(Gio.DBus.system, POWER_PROFILES_BUS_NAME, POWER_PROFILES_OBJECT_PATH, (proxy, proxyError) => {
             if (proxyError) {
                 if (!this._cancellable.is_cancelled())
-                    console.warn(`Notch Island: power modes unavailable: ${proxyError.message}`);
+                    console.debug(`Notch Island: power modes unavailable: ${proxyError.message}`);
                 return;
             }
             this._powerProfilesProxy = proxy;
@@ -641,7 +641,7 @@ export const ControlCentre = GObject.registerClass({
             (proxy, proxyError) => {
                 if (proxyError) {
                     if (!this._cancellable.is_cancelled())
-                        console.warn(`Notch Island: brightness unavailable: ${proxyError.message}`);
+                        console.debug(`Notch Island: brightness unavailable: ${proxyError.message}`);
                     return;
                 }
                 proxy.connectObject('g-properties-changed', () => this._syncBrightness(), this);

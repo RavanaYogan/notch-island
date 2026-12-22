@@ -236,7 +236,7 @@ gnome-extensions install --force notch-island.zip
 git -C ~/.local/share/gnome-shell/extensions/notch-island@ravanayogan.github.io pull
 ```
 
-After restarting, check that the new version is running (for example `Version: 2.9 (23)`):
+After restarting, check that the new version is running (for example `Version: 2.9.1 (24)`):
 
 ```sh
 gnome-extensions info notch-island@ravanayogan.github.io
@@ -289,6 +289,7 @@ to compile. Clone it into your extensions folder and you are running the source.
 | `notifications.js`, `notificationCentre.js` | Notification feed, island alerts and the bell dropdown |
 | `customise.js`, `settings.js` | Settings screen, accent colour stylesheet and the JSON settings store |
 | `sources.js` | System stats from `/proc` and the optional AI status |
+| `files.js` | Reading files without blocking the shell |
 | `stylesheet.css` | All styling, dark and light |
 
 ### Run it from source
@@ -316,7 +317,7 @@ Build a release zip the same way the releases are made:
 ```sh
 gnome-extensions pack --force \
     --extra-source=clipboard.js --extra-source=compat.js --extra-source=progressLooks.js --extra-source=controlCentre.js --extra-source=customise.js \
-    --extra-source=devices.js --extra-source=drawing.js --extra-source=mediaPlayer.js \
+    --extra-source=devices.js --extra-source=drawing.js --extra-source=files.js --extra-source=mediaPlayer.js \
     --extra-source=mediaVisuals.js --extra-source=notificationCentre.js \
     --extra-source=notifications.js --extra-source=settings.js --extra-source=shelf.js \
     --extra-source=sources.js --extra-source=timer.js --extra-source=transfers.js \

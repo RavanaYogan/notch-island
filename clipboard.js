@@ -10,6 +10,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import {VERTICAL, defaultSeat} from './compat.js';
 import {croppedPixbufOf, paintSurface, surfaceFromPixbuf, traceRoundedRectangle} from './drawing.js';
+import {readBytes} from './files.js';
 
 Gio._promisify(GdkPixbuf.Pixbuf, 'new_from_stream_at_scale_async', 'new_from_stream_finish');
 
@@ -227,17 +228,18 @@ class ClipboardHistory extends PanelMenu.Button {
         this._render();
     }
 
-    _copy(item) {
+    async _copy(item) {
         this.menu.close();
         if (item.kind !== 'image') {
             this._clipboard.set_text(St.ClipboardType.CLIPBOARD, item.text);
             return;
         }
         try {
-            const [, contents] = GLib.file_get_contents(item.path);
+            const contents = await readBytes(item.path, this._cancellable);
             this._clipboard.set_content(St.ClipboardType.CLIPBOARD, item.mimeType, new GLib.Bytes(contents));
         } catch (copyError) {
-            console.warn(`Notch Island: copying clipboard image ${item.path} failed: ${copyError.message}`);
+            if (!this._cancellable.is_cancelled())
+                console.warn(`Notch Island: copying clipboard image ${item.path} failed: ${copyError.message}`);
         }
     }
 

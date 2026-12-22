@@ -20,6 +20,7 @@ import {ControlCentre, POWER_PROFILES} from './controlCentre.js';
 import {AccentStyle, CustomiseView} from './customise.js';
 import {BatteryWatch, BluetoothWatch} from './devices.js';
 import {ART_HEIGHT, ART_WIDTH, audioKindOf, paintDevice} from './deviceArt.js';
+import {readText} from './files.js';
 import {MediaView} from './mediaPlayer.js';
 import {NotificationFeed} from './notifications.js';
 import {NotchSettings, PANEL_WIDTHS, PILL_WIDTHS} from './settings.js';
@@ -1336,14 +1337,17 @@ const NotchIsland = GObject.registerClass({
         return resetTime.format(isWeekly ? '%-d %b' : timeFormat);
     }
 
-    _updateStats() {
+    async _updateStats() {
         try {
-            const sample = this._stats.sample();
+            const sample = await this._stats.sample(this._usageCancellable);
+            if (this._usageCancellable.is_cancelled())
+                return;
             this._setBar(this._cpuBar, sample.cpuPercent);
             this._setBar(this._memoryBar, sample.memoryPercent);
             this._networkLabel.text = `Down ${rateText(sample.downBytesPerSecond)}    Up ${rateText(sample.upBytesPerSecond)}`;
         } catch (statsError) {
-            console.warn(`Notch Island: reading system stats failed: ${statsError.message}`);
+            if (!this._usageCancellable.is_cancelled())
+                console.warn(`Notch Island: reading system stats failed: ${statsError.message}`);
         }
     }
 
@@ -1755,10 +1759,19 @@ class NotchEars {
 }
 
 export default class NotchIslandExtension extends Extension {
+    // The notch is built once its settings and stylesheet are read, unless it was turned off in the meantime.
     enable() {
+        const settings = new NotchSettings();
+        this._settings = settings;
+        Promise.all([settings.load(), readText(`${this.path}/stylesheet.css`)]).then(([, stylesheet]) => {
+            if (this._settings === settings)
+                this._start(stylesheet);
+        }).catch(console.error);
+    }
+
+    _start(stylesheet) {
         this._lastStatusById = new Map();
-        this._settings = new NotchSettings();
-        this._accentStyle = new AccentStyle(this._settings, `${this.path}/stylesheet.css`);
+        this._accentStyle = new AccentStyle(this._settings, stylesheet);
         this._updates = new UpdateChecker(this._settings, this.metadata['version-name'], version => this._onUpdateAvailable(version));
         this._notch = new NotchIsland(this._settings, this._updates, this.metadata['version-name']);
         Main.layoutManager.addChrome(this._notch, {trackFullscreen: true});
@@ -1771,7 +1784,7 @@ export default class NotchIslandExtension extends Extension {
         this._panelHeightId = Main.panel.connect('notify::height', () => this._notch.placeNow());
 
         this._claudeStatus = new ClaudeStatus(status => this._onStatusChanged(status));
-        this._onStatusChanged(this._claudeStatus.read());
+        this._claudeStatus.read().catch(console.error);
 
         this._transientTimeoutIds = new Set();
         this._feed = new NotificationFeed({
@@ -1932,6 +1945,10 @@ export default class NotchIslandExtension extends Extension {
     }
 
     disable() {
+        if (!this._notch) {
+            this._settings = null;
+            return;
+        }
         this._injectionManager.clear();
         this._injectionManager = null;
         this._transferWatch.destroy();

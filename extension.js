@@ -25,7 +25,7 @@ import {NotificationFeed} from './notifications.js';
 import {NotchSettings, PANEL_WIDTHS, PILL_WIDTHS} from './settings.js';
 import {FileShelf, readDraggedUris} from './shelf.js';
 import {ClaudeStatus, SystemStats, fetchCliUsage, findCliPath} from './sources.js';
-import {TimerClock, TimerView, clockTextOf} from './timer.js';
+import {TimerClock, TimerDial, TimerView, clockTextOf} from './timer.js';
 import {TransferWatch} from './transfers.js';
 import {UpdateChecker, finishUpdateText} from './updates.js';
 
@@ -102,6 +102,7 @@ const TRANSFER_BAR_WIDTH = 80;
 const DROP_MARGIN = 40;
 const PAUSED_CHIP_OPACITY = 140;
 const TIMER_ICON = 'alarm-symbolic';
+const MINUTE_MS = 60000;
 const UPDATE_ICON = 'software-update-available-symbolic';
 const UPDATE_ALERT_SECONDS = 8;
 const TRANSFER_ICON = 'folder-download-symbolic';
@@ -631,9 +632,19 @@ const NotchIsland = GObject.registerClass({
         const clock = this._timerClock;
         const transfer = this._transfers[0];
         let chip = null;
+        this._liveChipDial.visible = clock.isActive;
+        this._liveChipIcon.visible = !clock.isActive;
         if (clock.isActive) {
             const colorKey = clock.mode === 'pomodoro' ? clock.phase === 'focus' ? 'focus' : 'break' : clock.mode;
             chip = {iconName: TIMER_ICON, color: TIMER_COLORS[colorKey], text: clockTextOf(clock.displayMs), isPaused: !clock.isRunning};
+            // A countdown's ring drains to its end; the stopwatch's fills once a minute.
+            const elapsedMs = clock.elapsedMs;
+            this._liveChipDial.update({
+                color: chip.color,
+                remaining: clock.progress !== null ? 1 - clock.progress : (elapsedMs % MINUTE_MS) / MINUTE_MS,
+                elapsedMs,
+                isRunning: clock.isRunning,
+            });
         } else if (transfer) {
             const text = transfer.progress !== null ? `${Math.round(transfer.progress * 100)}%` : transfer.detail.split(' · ')[0];
             chip = {iconName: TRANSFER_ICON, color: STATE_COLORS.busy, text, isPaused: false};
@@ -1099,6 +1110,8 @@ const NotchIsland = GObject.registerClass({
         });
         this._liveChipIcon = new St.Icon({style_class: 'notch-live-chip-icon', icon_size: 12, y_align: Clutter.ActorAlign.CENTER});
         this._liveChipLabel = new St.Label({style_class: 'notch-live-chip-label', y_align: Clutter.ActorAlign.CENTER});
+        this._liveChipDial = new TimerDial();
+        this._liveChip.add_child(this._liveChipDial);
         this._liveChip.add_child(this._liveChipIcon);
         this._liveChip.add_child(this._liveChipLabel);
         const placeLiveChip = () => {

@@ -1215,6 +1215,10 @@
     spacing: 4px;
 }
 
+.notch-timer-dial-hand {
+    border-radius: 1px;
+}
+
 .notch-live-chip-label {
     font-size: 9.5pt;
     font-weight: bold;

@@ -117,8 +117,9 @@ helps other Linux users find it.
   artist and length are sent there. Nothing is sent while the notch stays closed.
 - **Timer**: the alarm icon opens a timer (presets from 1 minute to 1 hour, or minus and plus a
   minute), a stopwatch and Pomodoro (25 minute focus rounds with 5 minute breaks and a 15 minute break
-  after the fourth, Skip to move on). The time keeps running in the closed pill, and a sound and an
-  alert mark the end.
+  after the fourth, Skip to move on). The time keeps running in the closed pill beside a small dial whose
+  ring drains as the countdown runs and whose hand ticks round every second, and a sound and an alert
+  mark the end.
 - **File shelf**: drag files from Files, the desktop or a browser onto the notch; it opens on the
   shelf and keeps them there. Click a file to open it, or use its buttons to copy it (then paste it
   into a folder, a chat or an upload field), show it in its folder or take it off the shelf. The

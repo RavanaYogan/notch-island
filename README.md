@@ -117,8 +117,9 @@ helps other Linux users find it.
   artist and length are sent there. Nothing is sent while the notch stays closed.
 - **Timer**: the alarm icon opens a timer (presets from 1 minute to 1 hour, or minus and plus a
   minute), a stopwatch and Pomodoro (25 minute focus rounds with 5 minute breaks and a 15 minute break
-  after the fourth, Skip to move on). The time keeps running in the closed pill, and a sound and an
-  alert mark the end.
+  after the fourth, Skip to move on). The time keeps running in the closed pill beside a small dial whose
+  ring drains as the countdown runs and whose hand ticks round every second, and a sound and an alert
+  mark the end.
 - **File shelf**: drag files from Files, the desktop or a browser onto the notch; it opens on the
   shelf and keeps them there. Click a file to open it, or use its buttons to copy it (then paste it
   into a folder, a chat or an upload field), show it in its folder or take it off the shelf. The
@@ -131,8 +132,11 @@ helps other Linux users find it.
   icon, title, text and sound. Do Not Disturb and per-app notification settings are respected.
 - **Control Centre**: one network tile showing the Wi-Fi network name, or Ethernet while a cable is in
   use, and Bluetooth status (click Wi-Fi or Bluetooth to turn it on or off, Ethernet opens network
-  settings; Bluetooth without an adapter opens its settings), Dark Mode, Night Light and Airplane Mode toggles, power modes (Power Saver, Balanced,
-  Performance), brightness and sound sliders with decrease and increase buttons (click the speaker to
+  settings; Bluetooth without an adapter opens its settings). The arrow on the Wi-Fi and Bluetooth tiles (or
+  a right-click on them) drops down a list of nearby Wi-Fi networks to join or leave, with GNOME's own
+  password prompt for a new secured network, and of paired Bluetooth devices to connect or disconnect.
+  Dark Mode, Night Light and Airplane Mode toggles, power modes (Power Saver, Balanced,
+  Performance, with a pop-up in the notch whenever the mode changes), brightness and sound sliders with decrease and increase buttons (click the speaker to
   mute), Settings and Screenshot on the left, and Lock plus a Power dropdown (Power Off, Switch User,
   Restart, Log Out) on the right. Brightness shows only on screens with a backlight (laptops).
 - **Customise**: the gear next to the clipboard swaps the open panel for a settings screen, the way

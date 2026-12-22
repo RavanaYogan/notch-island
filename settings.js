@@ -2,6 +2,8 @@ import GLib from 'gi://GLib';
 
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
+import {isMissingFile, readText} from './files.js';
+
 export const ACCENT_COLORS = Object.freeze({
     blue: '#0a84ff',
     purple: '#bf5af2',
@@ -90,7 +92,12 @@ export class NotchSettings extends Signals.EventEmitter {
         super();
         this._directory = GLib.build_filenamev([GLib.get_user_config_dir(), 'notch-island']);
         this._path = GLib.build_filenamev([this._directory, 'settings.json']);
-        this._values = {...SETTING_DEFAULTS, ...this._read()};
+        this._values = {...SETTING_DEFAULTS};
+    }
+
+    // Has to finish before anything reads or changes a setting.
+    async load() {
+        this._values = {...SETTING_DEFAULTS, ...await this._read()};
     }
 
     get(key) {
@@ -116,13 +123,12 @@ export class NotchSettings extends Signals.EventEmitter {
     }
 
     // Unknown keys and invalid values in the file are ignored, so a hand-edited file cannot break the notch.
-    _read() {
+    async _read() {
         try {
-            const [, contents] = GLib.file_get_contents(this._path);
-            const stored = JSON.parse(new TextDecoder().decode(contents));
+            const stored = JSON.parse(await readText(this._path));
             return Object.fromEntries(Object.entries(stored).filter(([key, value]) => isValid(key, value)));
         } catch (readError) {
-            if (!readError.matches?.(GLib.FileError, GLib.FileError.NOENT))
+            if (!isMissingFile(readError))
                 console.warn(`Notch Island: reading ${this._path} failed: ${readError.message}`);
             return {};
         }

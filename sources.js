@@ -1,44 +1,52 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
+import {isMissingFile, readText} from './files.js';
+
 const STATUS_FILE_NAME = 'telegram-approve-status.json';
 const READ_DELAY_MS = 150;
 const VIRTUAL_INTERFACE = /^(lo|docker|veth|br-|virbr|tun|tap|wg)/;
 const USAGE_TIMEOUT_SECONDS = 30;
 const USAGE_LINE = /^Current (session|week)(?: \(([^)]+)\))?:\s*(\d+(?:\.\d+)?)% used(?:\b.*?\bresets\s+(.+?))?\s*$/;
 const CLI_NAME = 'claude';
-const textDecoder = new TextDecoder();
 
 Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
-
-function readText(path) {
-    const [, contents] = GLib.file_get_contents(path);
-    return textDecoder.decode(contents);
-}
 
 // AI agent sessions and rate-limit usage as the telegram-approve bot publishes them, re-read on every change.
 export class ClaudeStatus {
     constructor(onChange) {
         this._onChange = onChange;
         this._readTimeoutId = 0;
+        this._cancellable = null;
         this._file = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_runtime_dir(), STATUS_FILE_NAME]));
         this._monitor = this._file.monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
         this._monitorChangedId = this._monitor.connect('changed', () => this._scheduleRead());
     }
 
-    read() {
+    // A newer read replaces one still under way, so an old status never arrives last.
+    async read() {
+        this._cancellable?.cancel();
+        const cancellable = new Gio.Cancellable();
+        this._cancellable = cancellable;
+        const status = await this._load(cancellable);
+        if (!cancellable.is_cancelled())
+            this._onChange(status);
+    }
+
+    async _load(cancellable) {
         try {
-            const status = JSON.parse(readText(this._file.get_path()));
+            const status = JSON.parse(await readText(this._file.get_path(), cancellable));
             return {available: true, sessions: status.sessions ?? [], usage: status.usage ?? null};
         } catch (readError) {
-            const isMissing = readError.matches?.(GLib.FileError, GLib.FileError.NOENT) ?? false;
-            if (!isMissing)
+            const isMissing = isMissingFile(readError);
+            if (!isMissing && !cancellable.is_cancelled())
                 console.warn(`Notch Island: reading ${this._file.get_path()} failed: ${readError.message}`);
             return {available: !isMissing, sessions: [], usage: null};
         }
     }
 
     destroy() {
+        this._cancellable?.cancel();
         if (this._readTimeoutId)
             GLib.source_remove(this._readTimeoutId);
         this._monitor.disconnect(this._monitorChangedId);
@@ -50,7 +58,7 @@ export class ClaudeStatus {
             return;
         this._readTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, READ_DELAY_MS, () => {
             this._readTimeoutId = 0;
-            this._onChange(this.read());
+            this.read().catch(console.error);
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -163,16 +171,18 @@ export class SystemStats {
         this._lastNetwork = null;
     }
 
-    sample() {
+    async sample(cancellable) {
+        const [cpuText, memoryText, networkText] = await Promise.all(
+            ['/proc/stat', '/proc/meminfo', '/proc/net/dev'].map(path => readText(path, cancellable)));
         return {
-            cpuPercent: this._cpuPercent(),
-            memoryPercent: this._memoryPercent(),
-            ...this._networkRates(),
+            cpuPercent: this._cpuPercent(cpuText),
+            memoryPercent: this._memoryPercent(memoryText),
+            ...this._networkRates(networkText),
         };
     }
 
-    _cpuPercent() {
-        const ticks = readText('/proc/stat').split('\n')[0].trim().split(/\s+/).slice(1, 9).map(Number);
+    _cpuPercent(cpuText) {
+        const ticks = cpuText.split('\n')[0].trim().split(/\s+/).slice(1, 9).map(Number);
         const idleTicks = ticks[3] + ticks[4];
         const totalTicks = ticks.reduce((sum, value) => sum + value, 0);
         const last = this._lastCpu;
@@ -182,17 +192,16 @@ export class SystemStats {
         return Math.round(100 * (1 - (idleTicks - last.idleTicks) / (totalTicks - last.totalTicks)));
     }
 
-    _memoryPercent() {
-        const meminfo = readText('/proc/meminfo');
+    _memoryPercent(meminfo) {
         const kilobytesOf = name => Number(new RegExp(`^${name}:\\s+(\\d+)`, 'm').exec(meminfo)?.[1] ?? 0);
         const totalKilobytes = kilobytesOf('MemTotal');
         return totalKilobytes ? Math.round(100 * (1 - kilobytesOf('MemAvailable') / totalKilobytes)) : 0;
     }
 
-    _networkRates() {
+    _networkRates(networkText) {
         let receivedBytes = 0;
         let sentBytes = 0;
-        for (const line of readText('/proc/net/dev').split('\n').slice(2)) {
+        for (const line of networkText.split('\n').slice(2)) {
             const [interfaceName, counters] = line.split(':');
             if (!counters || VIRTUAL_INTERFACE.test(interfaceName.trim()))
                 continue;

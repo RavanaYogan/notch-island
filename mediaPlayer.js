@@ -37,6 +37,8 @@ const MPRIS_INTERFACE_XML = `<node>
 const PLAYER_INTERFACE_XML = `<node>
   <interface name="org.mpris.MediaPlayer2.Player">
     <method name="PlayPause"/>
+    <method name="Play"/>
+    <method name="Pause"/>
     <method name="Next"/>
     <method name="Previous"/>
     <method name="Seek"><arg type="x" direction="in"/></method>
@@ -47,6 +49,8 @@ const PLAYER_INTERFACE_XML = `<node>
     <property name="CanGoNext" type="b" access="read"/>
     <property name="CanGoPrevious" type="b" access="read"/>
     <property name="CanSeek" type="b" access="read"/>
+    <property name="CanPlay" type="b" access="read"/>
+    <property name="CanPause" type="b" access="read"/>
     <property name="LoopStatus" type="s" access="readwrite"/>
     <property name="Shuffle" type="b" access="readwrite"/>
   </interface>
@@ -77,6 +81,7 @@ const BACKDROP_MAX_LUMINANCE = 0.3;
 const SKIP_MICROSECONDS = 10000000;
 const TINT_WHITE_SHARE = 0.55;
 const POSITION_POLL_MS = 1000;
+const STATUS_REFRESH_MS = 400;
 const PROGRESS_FRAME_MS = 40;
 const LYRIC_TICK_MS = 250;
 const LYRIC_LEAD_MICROSECONDS = 200000;
@@ -192,6 +197,7 @@ class MprisPlayer {
         this.status = 'Stopped';
         this.lastPlayedAt = 0;
         this.startedPlayingAt = 0;
+        this._statusRefreshId = 0;
         this._onChanged = onChanged;
         this._cancellable = new Gio.Cancellable();
         this._connect().catch(connectError => warnUnlessCancelled(`connecting to ${busName}`, connectError));
@@ -282,8 +288,49 @@ class MprisPlayer {
         return Number(position.deepUnpack());
     }
 
+    // Asks for the state wanted rather than a toggle, since some players (Chromium-based browsers among them) miss
+    // a PlayPause, and shows it at once. The player's real state is read back shortly after, because those players
+    // do not always announce the change.
     playPause() {
-        this._playerProxy?.PlayPauseAsync().catch(playError => warnUnlessCancelled(`play/pause on ${this.busName}`, playError));
+        const proxy = this._playerProxy;
+        if (!proxy)
+            return;
+        const wantsPlaying = this.status !== 'Playing';
+        const canAskDirectly = wantsPlaying ? proxy.CanPlay !== false : proxy.CanPause !== false;
+        const request = canAskDirectly ? (wantsPlaying ? proxy.PlayAsync() : proxy.PauseAsync()) : proxy.PlayPauseAsync();
+        request
+            .catch(directError => {
+                if (!canAskDirectly)
+                    throw directError;
+                return proxy.PlayPauseAsync();
+            })
+            .catch(playError => warnUnlessCancelled(`play/pause on ${this.busName}`, playError))
+            .finally(() => this._refreshStatus());
+        this.status = wantsPlaying ? 'Playing' : 'Paused';
+        if (wantsPlaying)
+            this.lastPlayedAt = this.startedPlayingAt = GLib.get_monotonic_time();
+        this._onChanged();
+    }
+
+    // Reads PlaybackStatus from the player itself instead of the proxy's cache, after a moment for it to act.
+    _refreshStatus() {
+        if (this._cancellable.is_cancelled())
+            return;
+        if (this._statusRefreshId)
+            GLib.source_remove(this._statusRefreshId);
+        this._statusRefreshId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STATUS_REFRESH_MS, () => {
+            this._statusRefreshId = 0;
+            this._playerProxy?.call('org.freedesktop.DBus.Properties.Get',
+                new GLib.Variant('(ss)', [PLAYER_INTERFACE, 'PlaybackStatus']), Gio.DBusCallFlags.NONE, -1, this._cancellable)
+                .then(reply => {
+                    const [status] = reply.deepUnpack();
+                    this._playerProxy?.set_cached_property('PlaybackStatus', status);
+                    if (this._playerProxy)
+                        this._readState();
+                })
+                .catch(statusError => warnUnlessCancelled(`reading the state of ${this.busName}`, statusError));
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     previous() {
@@ -315,6 +362,9 @@ class MprisPlayer {
 
     destroy() {
         this._cancellable.cancel();
+        if (this._statusRefreshId)
+            GLib.source_remove(this._statusRefreshId);
+        this._statusRefreshId = 0;
         if (this._seekedId)
             this._playerProxy.disconnectSignal(this._seekedId);
         this._playerProxy?.disconnectObject(this);

@@ -136,7 +136,17 @@ class ParticleField extends St.Widget {
             else
                 this._haltDots();
         });
-        this.connect('destroy', () => this.stop());
+        // With animations off (as over a remote desktop) every ease ends at once, so the dots rest until they return.
+        St.Settings.get().connectObject('notify::enable-animations', () => {
+            if (St.Settings.get().enable_animations)
+                this._scheduleLaunch();
+            else
+                this._haltDots();
+        }, this);
+        this.connect('destroy', () => {
+            St.Settings.get().disconnectObject(this);
+            this.stop();
+        });
     }
 
     // How big the dots are and what colour they take; a running field restarts with the new dots.
@@ -193,7 +203,7 @@ class ParticleField extends St.Widget {
     // GNOME finishes eases on hidden actors at once, so dots launched off screen would relaunch each other
     // endlessly. They start only once the field is on screen; its dots are shown a moment after it.
     _scheduleLaunch() {
-        if (this._launchIdleId || !this._isRunning || !this.mapped)
+        if (this._launchIdleId || !this._isRunning || !this.mapped || !St.Settings.get().enable_animations)
             return;
         this._launchIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._launchIdleId = 0;
@@ -211,9 +221,10 @@ class ParticleField extends St.Widget {
     }
 
     _launch(dot, delay = 0) {
-        if (!this._isRunning || !dot.mapped)
+        if (!this._isRunning || !dot.mapped || !St.Settings.get().enable_animations)
             return;
         const duration = randomBetween(PARTICLE_MIN_MS, PARTICLE_MAX_MS) * this._speed;
+        const launchedAt = GLib.get_monotonic_time();
         const startX = randomBetween(0, this.width);
         const startY = randomBetween(this.height * 0.3, this.height);
         dot.remove_all_transitions();
@@ -234,7 +245,11 @@ class ParticleField extends St.Widget {
                 opacity: 0,
                 duration: duration * 0.7,
                 mode: Clutter.AnimationMode.EASE_IN_QUAD,
-                onComplete: () => this._launch(dot),
+                // A flight that ended far too soon was cut short by GNOME; relaunching it would loop without end.
+                onComplete: () => {
+                    if (GLib.get_monotonic_time() - launchedAt >= duration * 500)
+                        this._launch(dot);
+                },
             }),
         });
     }

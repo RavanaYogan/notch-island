@@ -1,3 +1,4 @@
+import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
@@ -19,6 +20,11 @@ const POMODORO_PHASES = Object.freeze({
 const POMODORO_ROUNDS = 4;
 const PROGRESS_WIDTH = 300;
 const MINUTE_MS = 60000;
+const DIAL_SIZE = 14;
+const DIAL_LINE_WIDTH = 1.6;
+const DIAL_HAND_LENGTH = 5;
+const DIAL_TICK_MS = 260;
+const DIAL_TRACK_ALPHA = 0.28;
 
 function pad(number) {
     return String(number).padStart(2, '0');
@@ -31,6 +37,84 @@ export function clockTextOf(milliseconds) {
     const seconds = totalSeconds % 60;
     return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
 }
+
+function rgbOf(hexColor) {
+    const value = Number.parseInt(hexColor.slice(1), 16);
+    return [(value >> 16 & 255) / 255, (value >> 8 & 255) / 255, (value & 255) / 255];
+}
+
+// The running clock in the closed pill: a ring that drains as a countdown runs (or fills each minute on the
+// stopwatch) and a second hand that ticks round once a second. The hand turns by transform, so a tick redraws
+// nothing; the ring redraws once a second.
+export const TimerDial = GObject.registerClass(
+class TimerDial extends St.Widget {
+    _init() {
+        super._init({
+            style_class: 'notch-timer-dial',
+            width: DIAL_SIZE,
+            height: DIAL_SIZE,
+            layout_manager: new Clutter.BinLayout(),
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._color = '#ff9f0a';
+        this._remaining = 1;
+        this._step = 0;
+        this._ring = new St.DrawingArea({width: DIAL_SIZE, height: DIAL_SIZE});
+        this._ring.connect('repaint', area => this._paintRing(area));
+        this._hand = new St.Widget({
+            style_class: 'notch-timer-dial-hand',
+            width: 2,
+            height: DIAL_HAND_LENGTH,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.START,
+            translation_y: DIAL_SIZE / 2 - DIAL_HAND_LENGTH,
+        });
+        this._hand.set_pivot_point(0.5, 1);
+        this.add_child(this._ring);
+        this.add_child(this._hand);
+    }
+
+    // `remaining` is the share of the countdown left, from 1 to 0.
+    update({color, remaining, elapsedMs, isRunning}) {
+        if (color !== this._color || remaining !== this._remaining) {
+            this._color = color;
+            this._remaining = remaining;
+            this._hand.style = `background-color: ${color};`;
+            this._ring.queue_repaint();
+        }
+        const step = Math.floor(elapsedMs / 1000);
+        if (step === this._step)
+            return;
+        // The angle keeps growing so the hand never spins back through a full turn; a reset puts it straight up.
+        const wentBack = step < this._step;
+        this._step = step;
+        this._hand.remove_all_transitions();
+        if (wentBack || !isRunning || !this.mapped) {
+            this._hand.rotation_angle_z = step * 6;
+            return;
+        }
+        this._hand.ease({rotation_angle_z: step * 6, duration: DIAL_TICK_MS, mode: Clutter.AnimationMode.EASE_OUT_BACK});
+    }
+
+    _paintRing(area) {
+        const cr = area.get_context();
+        const [width, height] = area.get_surface_size();
+        const radius = Math.min(width, height) / 2 - DIAL_LINE_WIDTH / 2;
+        const [red, green, blue] = rgbOf(this._color);
+        cr.setLineWidth(DIAL_LINE_WIDTH);
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.setSourceRGBA(red, green, blue, DIAL_TRACK_ALPHA);
+        cr.arc(width / 2, height / 2, radius, 0, 2 * Math.PI);
+        cr.stroke();
+        if (this._remaining > 0) {
+            const top = -Math.PI / 2;
+            cr.setSourceRGBA(red, green, blue, 1);
+            cr.arc(width / 2, height / 2, radius, top, top + 2 * Math.PI * this._remaining);
+            cr.stroke();
+        }
+        cr.$dispose();
+    }
+});
 
 // One clock for the timer, the stopwatch and Pomodoro; only one of them runs at a time. Wall time is used, so a
 // countdown keeps going through suspend.

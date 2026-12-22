@@ -18,6 +18,7 @@ import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
 import {SHELL_MAJOR, VERTICAL, closeMenuAtOnce} from './compat.js';
+import {QuickList} from './quickList.js';
 
 Gio._promisify(NM.Client, 'new_async');
 
@@ -28,10 +29,11 @@ const RFKILL_OBJECT_PATH = '/org/gnome/SettingsDaemon/Rfkill';
 // power-profiles-daemon's newer name, which GNOME Shell uses (and ships the interface of) from 48.
 const POWER_PROFILES_BUS_NAME = SHELL_MAJOR >= 48 ? 'org.freedesktop.UPower.PowerProfiles' : 'net.hadess.PowerProfiles';
 const POWER_PROFILES_OBJECT_PATH = SHELL_MAJOR >= 48 ? '/org/freedesktop/UPower/PowerProfiles' : '/net/hadess/PowerProfiles';
-const POWER_PROFILES = [
-    {profile: 'power-saver', title: 'Power Saver', iconName: 'power-profile-power-saver-symbolic'},
-    {profile: 'balanced', title: 'Balanced', iconName: 'power-profile-balanced-symbolic'},
-    {profile: 'performance', title: 'Performance', iconName: 'power-profile-performance-symbolic'},
+// Each mode's colour and line are what its pop-up in the notch shows when the mode changes, as on Windows.
+export const POWER_PROFILES = [
+    {profile: 'power-saver', title: 'Power Saver', iconName: 'power-profile-power-saver-symbolic', color: '#30d158', line: 'Longest battery'},
+    {profile: 'balanced', title: 'Balanced', iconName: 'power-profile-balanced-symbolic', color: '#0a84ff', line: 'Everyday use'},
+    {profile: 'performance', title: 'Performance', iconName: 'power-profile-performance-symbolic', color: '#ff453a', line: 'Full power'},
 ];
 const POWER_MENU_GAP = 20;
 const BRIGHTNESS_STEP = 0.1;
@@ -70,7 +72,8 @@ function roundButtonOf(iconName, accessibleName) {
     });
 }
 
-function tileOf(iconName, titleText) {
+// A tile with an arrow at its end opens its quick list from the arrow, or from a right-click on the tile.
+function tileOf(iconName, titleText, hasList = false) {
     const icon = new St.Icon({style_class: 'notch-cc-tile-icon', icon_name: iconName, y_align: Clutter.ActorAlign.CENTER});
     const title = new St.Label({style_class: 'notch-cc-tile-title', text: titleText});
     const subtitle = new St.Label({style_class: 'notch-cc-tile-subtitle'});
@@ -80,8 +83,26 @@ function tileOf(iconName, titleText) {
     const content = new St.BoxLayout({style_class: 'notch-cc-tile-content', x_expand: true, x_align: Clutter.ActorAlign.START});
     content.add_child(icon);
     content.add_child(texts);
-    const button = new St.Button({style_class: 'notch-cc-tile', can_focus: true, x_expand: true, y_expand: true, child: content});
-    return {button, icon, title, subtitle};
+    let arrow = null;
+    if (hasList) {
+        arrow = new St.Button({
+            style_class: 'notch-cc-tile-arrow',
+            accessible_name: `${titleText} list`,
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({icon_name: 'pan-down-symbolic', icon_size: 12}),
+        });
+        content.add_child(arrow);
+    }
+    const button = new St.Button({
+        style_class: 'notch-cc-tile',
+        can_focus: true,
+        x_expand: true,
+        y_expand: true,
+        button_mask: hasList ? St.ButtonMask.ONE | St.ButtonMask.THREE : St.ButtonMask.ONE,
+        child: content,
+    });
+    return {button, icon, title, subtitle, arrow};
 }
 
 function toggleOf(iconName, title) {
@@ -92,8 +113,9 @@ function toggleOf(iconName, title) {
 }
 
 // The notch's control centre button, whose popup holds connectivity, power mode, display, sound and session controls.
-export const ControlCentre = GObject.registerClass(
-class ControlCentre extends PanelMenu.Button {
+export const ControlCentre = GObject.registerClass({
+    Signals: {'power-mode-changed': {param_types: [GObject.TYPE_STRING]}},
+}, class ControlCentre extends PanelMenu.Button {
     _init(iconPath) {
         super._init(1.0, 'Control Centre');
         this.add_child(new St.Icon({style_class: 'notch-cc-button-icon', gicon: Gio.icon_new_for_string(iconPath), icon_size: 16}));
@@ -105,6 +127,7 @@ class ControlCentre extends PanelMenu.Button {
         this._sink = null;
         this._rfkillProxy = null;
         this._powerProfilesProxy = null;
+        this._activeProfile = null;
         this._actionBindings = [];
         this._lockdownSettings = new Gio.Settings({schema_id: 'org.gnome.desktop.lockdown'});
 
@@ -114,6 +137,7 @@ class ControlCentre extends PanelMenu.Button {
         quickControls.add_child(this._buildNetwork());
         quickControls.add_child(this._buildToggles());
         content.add_child(quickControls);
+        content.add_child(this._buildQuickList());
         content.add_child(this._buildPowerModes());
         content.add_child(this._buildBrightness());
         content.add_child(this._buildVolume());
@@ -130,6 +154,7 @@ class ControlCentre extends PanelMenu.Button {
                 this._syncBluetooth();
             } else {
                 this._powerButton.checked = false;
+                this._quickList.close();
             }
         });
 
@@ -149,20 +174,60 @@ class ControlCentre extends PanelMenu.Button {
     _buildNetwork() {
         const column = new St.BoxLayout({style_class: 'notch-cc-column', ...VERTICAL, x_expand: true});
         // One tile for the connection in use: Wi-Fi with its network name, or Ethernet while a cable carries it.
-        this._networkTile = tileOf('network-wireless-signal-none-symbolic', 'Wi-Fi');
+        this._networkTile = tileOf('network-wireless-signal-none-symbolic', 'Wi-Fi', true);
         this._isOnEthernet = false;
-        this._networkTile.button.connect('clicked', () => {
-            if (this._isOnEthernet)
+        this._networkTile.arrow.connect('clicked', () => this._quickList.toggle('wifi'));
+        this._networkTile.button.connect('clicked', (_button, clickedButton) => {
+            if (clickedButton === Clutter.BUTTON_SECONDARY && this._networkTile.arrow.visible)
+                this._quickList.toggle('wifi');
+            else if (this._isOnEthernet)
                 this._openSettings('network');
             else if (this._client)
                 this._client.wireless_enabled = !this._client.wireless_enabled;
         });
-        this._bluetoothTile = tileOf('bluetooth-disabled-symbolic', 'Bluetooth');
-        this._bluetoothTile.button.connect('clicked', () => this._toggleBluetooth());
+        this._bluetoothTile = tileOf('bluetooth-disabled-symbolic', 'Bluetooth', true);
+        this._bluetoothTile.arrow.connect('clicked', () => this._quickList.toggle('bluetooth'));
+        this._bluetoothTile.button.connect('clicked', (_button, clickedButton) => {
+            if (clickedButton === Clutter.BUTTON_SECONDARY)
+                this._quickList.toggle('bluetooth');
+            else
+                this._toggleBluetooth();
+        });
         column.add_child(this._networkTile.button);
         column.add_child(this._bluetoothTile.button);
         this._syncNetwork();
         return column;
+    }
+
+    _buildQuickList() {
+        const control = this;
+        this._quickList = new QuickList({
+            get networkClient() {
+                return control._client;
+            },
+            get bluetoothClient() {
+                return control._bluetoothClient;
+            },
+            setWifiEnabled: isEnabled => {
+                if (this._client)
+                    this._client.wireless_enabled = isEnabled;
+            },
+            setBluetoothOn: () => {
+                if (!this._bluetoothClient.default_adapter_powered)
+                    this._toggleBluetooth();
+            },
+            openSettings: panel => this._openSettings(panel),
+        });
+        this._quickList.connect('kind-changed', () => {
+            const kind = this._quickList.kind;
+            this._networkTile.arrow.checked = kind === 'wifi';
+            this._bluetoothTile.arrow.checked = kind === 'bluetooth';
+            if (kind !== null)
+                this._powerButton.checked = false;
+        });
+        // GNOME's password prompt for a new secured network needs the menu out of its way.
+        this._quickList.connect('needs-prompt', () => this.menu.close());
+        return this._quickList;
     }
 
     _buildToggles() {
@@ -290,6 +355,8 @@ class ControlCentre extends PanelMenu.Button {
         });
         this._powerButton.connect('notify::checked', () => {
             this._powerMenu.visible = this._powerButton.checked;
+            if (this._powerButton.checked)
+                this._quickList.close();
         });
 
         row.add_child(settingsButton);
@@ -445,6 +512,10 @@ class ControlCentre extends PanelMenu.Button {
         tile.button.checked = isWifiEnabled && wifiDevices.length > 0;
         // A tile for hardware the machine does not have would only be a dead button.
         tile.button.visible = !this._client || wifiDevices.length > 0;
+        tile.arrow.visible = wifiDevices.length > 0;
+        if (this._quickList?.kind === 'wifi' && wifiDevices.length === 0)
+            this._quickList.close();
+        this._quickList?.queueRender();
     }
 
     _connectBluetooth() {
@@ -480,6 +551,7 @@ class ControlCentre extends PanelMenu.Button {
         this._bluetoothTile.subtitle.text = status;
         this._bluetoothTile.icon.icon_name = isOn ? 'bluetooth-active-symbolic' : 'bluetooth-disabled-symbolic';
         this._bluetoothTile.button.checked = isOn;
+        this._quickList?.queueRender();
     }
 
     // Without an adapter there is nothing to switch, so the tile opens Bluetooth settings instead.
@@ -545,6 +617,12 @@ class ControlCentre extends PanelMenu.Button {
             button.visible = available.has(profile);
             button.checked = proxy?.ActiveProfile === profile;
         }
+        // Every change announces itself, whoever made it; the mode read at start does not.
+        const activeProfile = available.size > 0 ? proxy.ActiveProfile ?? null : null;
+        const previousProfile = this._activeProfile;
+        this._activeProfile = activeProfile;
+        if (previousProfile !== null && activeProfile !== null && activeProfile !== previousProfile)
+            this.emit('power-mode-changed', activeProfile);
     }
 
     _syncDarkMode() {

@@ -7,7 +7,8 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import {VERTICAL} from './compat.js';
 
-// The notch's bell: a dropdown listing every notification, newest first, built from the notch's own rows.
+// The notch's bell: a dropdown listing every notification, newest first, built from the notch's own rows. The list
+// scrolls with the wheel or touchpad without a scrollbar, and its edge fades while there is more to see.
 export const NotificationCentre = GObject.registerClass({
     Signals: {'clear-notifications': {}},
 }, class NotificationCentre extends PanelMenu.Button {
@@ -43,8 +44,7 @@ export const NotificationCentre = GObject.registerClass({
         content.add_child(new St.ScrollView({
             style_class: 'notch-bell-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
-            vscrollbar_policy: St.PolicyType.AUTOMATIC,
-            overlay_scrollbars: true,
+            vscrollbar_policy: St.PolicyType.EXTERNAL,
             child: this._listBox,
         }));
         this.menu.box.add_child(content);

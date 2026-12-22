@@ -16,7 +16,7 @@ import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extension
 import {SHELL_MAJOR, VERTICAL} from './compat.js';
 import {ClipboardHistory} from './clipboard.js';
 import {NotificationCentre} from './notificationCentre.js';
-import {ControlCentre} from './controlCentre.js';
+import {ControlCentre, POWER_PROFILES} from './controlCentre.js';
 import {AccentStyle, CustomiseView} from './customise.js';
 import {BatteryWatch, BluetoothWatch} from './devices.js';
 import {ART_HEIGHT, ART_WIDTH, audioKindOf, paintDevice} from './deviceArt.js';
@@ -1797,6 +1797,7 @@ export default class NotchIslandExtension extends Extension {
         this._notch.addCustomiseButton(`${this.path}/icons/customise-symbolic.svg`);
         this._controlCentre = new ControlCentre(`${this.path}/icons/control-centre-symbolic.svg`);
         this._notch.addHeaderMenu(this._controlCentre);
+        this._controlCentre.connect('power-mode-changed', (_controlCentre, profile) => this._onPowerModeChanged(profile));
 
         this._lastBattery = null;
         this._batteryWatch = new BatteryWatch(reading => this._onBatteryChanged(reading));
@@ -1883,6 +1884,19 @@ export default class NotchIslandExtension extends Extension {
                 seconds: CRITICAL_ALERT_SECONDS,
             });
         }
+    }
+
+    _onPowerModeChanged(profile) {
+        const mode = POWER_PROFILES.find(entry => entry.profile === profile);
+        if (!mode)
+            return;
+        this._notch.showActivity({
+            gicon: Gio.ThemedIcon.new_with_default_fallbacks(mode.iconName),
+            color: mode.color,
+            title: mode.title,
+            value: mode.line,
+            seconds: POWER_ACTIVITY_SECONDS,
+        });
     }
 
     // Devices already connected when the notch starts would otherwise all announce themselves at login.

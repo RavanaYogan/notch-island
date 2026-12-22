@@ -46,7 +46,16 @@ const PARTICLE_PREVIEW_DOT_SIZES = {small: 2, medium: 3, large: 5};
 const PARTICLE_PREVIEW_COUNT = 9;
 const SAMPLE_PARTICLE_COLOR = '#ff7a59';
 const WHITE_PARTICLE_COLOR = '#ffffff';
-const ALERT_PREVIEW_STEPS = {smooth: [], slide: [-5, -10], pop: [0.8, 0.6], bounce: [5, -3]};
+// How each pop-up animation's preview starts, and how it eases into place, like the notch's own alert entrance.
+const ALERT_PREVIEW_STARTS = {smooth: {}, slide: {translation_y: -10}, pop: {scale_x: 0.6, scale_y: 0.6}, bounce: {translation_y: -10}};
+const ALERT_PREVIEW_MODES = {
+    smooth: Clutter.AnimationMode.EASE_OUT_QUAD,
+    slide: Clutter.AnimationMode.EASE_OUT_CUBIC,
+    pop: Clutter.AnimationMode.EASE_OUT_BACK,
+    bounce: Clutter.AnimationMode.EASE_OUT_BOUNCE,
+};
+const ALERT_PREVIEW_MS = 520;
+const ALERT_PREVIEW_LOOP_MS = 1800;
 const UPDATE_STATUS_TEXT = {
     idle: 'Not checked yet',
     checking: 'Checking...',
@@ -265,21 +274,43 @@ function equalizerPreviewOf(style) {
     return wallpaperOf(pill);
 }
 
-// The notch pill at rest with a few ghost copies trailing it, which show how a pop-up arrives.
+// The notch pill playing its pop-up animation on a loop while the preview is on screen.
 function alertAnimationPreviewOf(animation) {
     const stack = new St.Widget({layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true});
-    const ghostOf = (offset, opacity) => {
-        const ghost = new St.Widget({style_class: 'notch-pref-alert-pill', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, opacity});
-        if (animation === 'pop')
-            ghost.set({width: Math.round(46 * offset), height: Math.round(14 * offset)});
-        else
-            ghost.translation_y = offset;
-        return ghost;
-    };
-    ALERT_PREVIEW_STEPS[animation].forEach((offset, index) => stack.add_child(ghostOf(offset, 70 - index * 30)));
     const pill = new St.Widget({style_class: 'notch-pref-alert-pill', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
     pill.add_child(new St.Widget({style_class: 'notch-pref-music-art', x_align: Clutter.ActorAlign.START, y_align: Clutter.ActorAlign.CENTER}));
+    pill.set_pivot_point(0.5, 0.5);
     stack.add_child(pill);
+
+    const play = () => {
+        pill.remove_all_transitions();
+        pill.set({opacity: 0, translation_y: 0, scale_x: 1, scale_y: 1, ...ALERT_PREVIEW_STARTS[animation]});
+        pill.ease({
+            opacity: 255,
+            translation_y: 0,
+            scale_x: 1,
+            scale_y: 1,
+            duration: ALERT_PREVIEW_MS,
+            mode: ALERT_PREVIEW_MODES[animation],
+        });
+    };
+    let loopId = 0;
+    const stopLoop = () => {
+        if (loopId)
+            GLib.source_remove(loopId);
+        loopId = 0;
+    };
+    stack.connect('notify::mapped', () => {
+        stopLoop();
+        if (!stack.mapped)
+            return;
+        play();
+        loopId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ALERT_PREVIEW_LOOP_MS, () => {
+            play();
+            return GLib.SOURCE_CONTINUE;
+        });
+    });
+    stack.connect('destroy', stopLoop);
     return wallpaperOf(stack);
 }
 
